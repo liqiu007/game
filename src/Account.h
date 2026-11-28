@@ -8,6 +8,14 @@ namespace game {
 class Account {
 public:
     int coins = 0, owned = 0, unlocked = 1;
+    // 养成进度：每关白饭只记一次，属性点可在移速与弹跳之间分配。
+    // speedUpgrades/jumpUpgrades 保存已投入的点数；实际属性由 10 + 0.618 * 点数计算。
+    int riceMask = 0;
+    int attributePoints = 0;
+    int speedUpgrades = 0;
+    int jumpUpgrades = 0;
+    // 手榴弹是商店消耗品：购买数量跨死亡、跨关卡保存在账户里，每次投掷消耗 1 枚。
+    int grenades = 0;
     std::array<int, 15> bestStars{}, bestScores{};
     std::wstring nickname;
     bool ready = false;
@@ -24,6 +32,16 @@ public:
     bool save(int balance, int items);
     bool earn(int amount);
     bool buy(int item);
+    // 白饭奖励按关卡编号去重；chapter 使用 0 基下标。
+    bool awardRice(int chapter);
+    // 消耗 1 点属性：0 移速、1 弹跳；失败时不改变内存与存档。
+    bool spendAttribute(int kind);
+    // 死亡退款：把已投入的移速/弹跳点数全部退回 attributePoints，属性回到基础 10。
+    bool resetUpgrades();
+    // 商店手榴弹：每枚 20 金币，购买数量没有上限并随账户持久化。
+    bool buyGrenade();
+    // 投掷时消耗一枚；保存失败会完整回滚，避免“用了却还在”的漏洞。
+    bool useGrenade();
     bool resetCampaign();
     bool complete(int chapter, int stars, int score);
 };

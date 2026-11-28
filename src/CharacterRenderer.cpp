@@ -57,6 +57,47 @@ void drawRiceBowl(float cx, float cy, float scale) {
     // 碗的内容是白米饭；与角色共用像素图集，悬浮位置由场景层提供。
     drawSprite(5, cx, cy + 23 * scale, scale, scale, 1, 0);
 }
+namespace {
+// 头顶属性条：速度在下、弹跳在上；长度以角色碰撞盒宽度为基准按属性线性增长。
+// 图标使用与条同色的简化剪影，保证 960×640 逻辑分辨率下仍能辨认。
+void drawGrowthBar(int x, int y, int length, COLORREF color, bool jump) {
+    // 深色底框让蓝色/红色条在任意背景上都清晰。
+    setfillcolor(RGB(18, 27, 38));
+    solidrectangle(x - 1, y - 1, x + length + 1, y + 6);
+    setfillcolor(color);
+    solidrectangle(x, y, x + length, y + 5);
+    // 顶部高光只提亮 1 px，避免属性条看起来像实心色块。
+    setlinecolor(RGB(std::min(255, GetRValue(color) + 55),
+        std::min(255, GetGValue(color) + 55), std::min(255, GetBValue(color) + 55)));
+    line(x, y, x + length, y);
+
+    // 图标位于条的最前方；移速用闪电，弹跳用向上箭头，1× 状态下也能一眼区分。
+    const int ix = x - 18, iy = y - 7;
+    setfillcolor(color); setlinecolor(color);
+    if (!jump) {
+        // 神速：小闪电。折线轮廓比靴子更简洁，也更容易在 14 像素内看清。
+        POINT bolt[]{{ix + 8, iy + 1}, {ix + 3, iy + 8}, {ix + 7, iy + 8},
+            {ix + 5, iy + 14}, {ix + 12, iy + 6}, {ix + 8, iy + 6}};
+        solidpolygon(bolt, 6);
+    } else {
+        // 跳跳：向上箭头。粗箭杆 + 三角箭头，和“弹跳”语义直接对应。
+        POINT head[]{{ix + 8, iy + 1}, {ix + 3, iy + 8}, {ix + 13, iy + 8}};
+        solidpolygon(head, 3);
+        solidrectangle(ix + 6, iy + 7, ix + 10, iy + 14);
+    }
+}
+void drawGrowthBars(const World& w) {
+    const Player& p = w.player;
+    const int cx = static_cast<int>(std::round(p.body.x + p.body.w / 2 - w.cameraX()));
+    const int speedLength = std::max(24, static_cast<int>(std::round(p.body.w * w.speedStat / 10.0f)));
+    const int jumpLength = std::max(24, static_cast<int>(std::round(p.body.w * w.jumpStat / 10.0f)));
+    const int speedY = static_cast<int>(p.body.y) - 42;
+    const int jumpY = speedY - 11;
+    drawGrowthBar(cx - speedLength / 2, speedY, speedLength, RGB(76, 154, 255), false);
+    drawGrowthBar(cx - jumpLength / 2, jumpY, jumpLength, RGB(255, 86, 94), true);
+}
+}
+
 void drawPlayer(const World& w, int palette) {
     // 脚底与原碰撞盒对齐，长发与鲸鱼尾巴不扩大受伤范围。
     const auto& p = w.player;
@@ -69,5 +110,7 @@ void drawPlayer(const World& w, int palette) {
     constexpr float scale = 0.85f;
     drawWhaleGirl(cx, p.body.bottom() - 29 * scale, scale, w.facing, palette,
         p.animTime, p.runPhase, !p.grounded, p.squash, p.stretch, std::abs(p.vx) > 1, p.vy > 0);
+    // 属性条跟随头顶，死亡闪烁时随整只角色一起隐藏。
+    drawGrowthBars(w);
 }
 }

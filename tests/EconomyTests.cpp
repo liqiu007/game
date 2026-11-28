@@ -83,8 +83,74 @@ void runEconomyTests() {
     expect(wallet.buy(0) && wallet.coins == 10 && wallet.owned == 1, "Purchase failed");
     expect(wallet.buy(0) && wallet.coins == 10, "Owned item charged twice");
     { std::ifstream file(wallet.path); int version, balance, owned; file >> version >> balance >> owned;
-      expect(version == 3 && balance == 10 && owned == 1, "Account persistence failed"); }
+      expect(version == 5 && balance == 10 && owned == 1, "Account persistence failed"); }
+    // 手榴弹商店：20 金币一枚，购买/投掷都会落盘，余额不足时不扣款。
+    expect(wallet.earn(10) && wallet.buyGrenade() && wallet.coins == 0 && wallet.grenades == 1,
+        "Grenade purchase failed");
+    expect(wallet.useGrenade() && wallet.grenades == 0, "Grenade consume failed");
+    expect(!wallet.buyGrenade() && wallet.coins == 0, "Insufficient grenade purchase charged coins");
+    { std::ifstream file(wallet.path); int version, balance, owned; file >> version >> balance >> owned;
+      expect(version == 5 && balance == 0 && owned == 1, "Grenade persistence failed"); }
     std::filesystem::remove(wallet.path);
+    // 养成账目：白饭只记一次、点数可分配、速度/弹跳公式严格线性。
+    Account grow; grow.ready = true;
+    grow.path = std::filesystem::temp_directory_path() / ("game-growth-test-" + std::to_string(GetCurrentProcessId()) + ".txt");
+    expect(grow.awardRice(0) && grow.attributePoints == 1 && grow.riceMask == 1, "Rice award failed");
+    expect(!grow.awardRice(0) && grow.attributePoints == 1, "Duplicate rice awarded");
+    expect(grow.spendAttribute(0) && grow.attributePoints == 0 && grow.speedUpgrades == 1, "Speed point spend failed");
+    expect(grow.awardRice(1) && grow.spendAttribute(1) && grow.jumpUpgrades == 1, "Jump point spend failed");
+    { std::ifstream file(grow.path); int version, coins, owned, unlocked, mask, points, speed, jump, grenades;
+      file >> version >> coins >> owned >> unlocked >> mask >> points >> speed >> jump >> grenades;
+      expect(version == 5 && mask == 3 && points == 0 && speed == 1 && jump == 1 && grenades == 0, "Growth persistence failed"); }
+    // 第三次白饭继续投移速，构造“2 移速 + 1 弹跳”；死亡退款应把 3 点全部退回。
+    expect(grow.awardRice(2) && grow.spendAttribute(0) && grow.speedUpgrades == 2, "Third growth point failed");
+    expect(grow.resetUpgrades() && grow.attributePoints == 3 &&
+        grow.speedUpgrades == 0 && grow.jumpUpgrades == 0, "Death refund failed");
+    { std::ifstream file(grow.path); int version, coins, owned, unlocked, mask, points, speed, jump, grenades;
+      file >> version >> coins >> owned >> unlocked >> mask >> points >> speed >> jump >> grenades;
+      expect(version == 5 && mask == 7 && points == 3 && speed == 0 && jump == 0 && grenades == 0, "Refund persistence failed"); }
+    World growthWorld; growthWorld.setGrowth(1, 2);
+    expect(std::abs(growthWorld.speedStat - 10.618f) < 0.0005f &&
+        std::abs(growthWorld.jumpStat - 11.236f) < 0.0005f, "Growth formula failed");
+    // 无敌只屏蔽普通伤害/死亡，玩家主动结束挑战仍可强制死亡。
+    World god; god.invincible = true;
+    god.hurt(L"测试伤害");
+    expect(!god.dead && god.health == World::MaxHealth, "Invincible damage failed");
+    god.die(L"测试死亡");
+    expect(!god.dead && god.deaths == 0, "Invincible death failed");
+    god.die(L"强制结束", true);
+    expect(god.dead && god.deaths == 1, "Forced death failed");
+    // 手榴弹爆炸：范围内敌人死亡，普通地块进入脆弱列表；原本脆弱的地块立即坍塌。
+    World blast; blast.load(0);
+    blast.level.enemies.clear();
+    Enemy target; target.body = {100, 550, 26, 28}; target.alive = true;
+    blast.level.enemies.push_back(target);
+    blast.level.fragile.push_back({0});
+    blast.detonateGrenade(112, 550);
+    expect(!blast.level.enemies.front().alive, "Grenade enemy kill failed");
+    expect(blast.level.fragile.front().collapsed, "Grenade fragile collapse failed");
+    // 普通平台只转为脆弱平台，不会在爆炸瞬间直接坍塌。
+    World softened; softened.load(0);
+    softened.detonateGrenade(112, 550);
+    expect(!softened.level.fragile.empty() && !softened.level.fragile.front().collapsed,
+        "Grenade normal platform conversion failed");
+    // 投掷弹道：碰到第一个敌人立即爆炸并击杀，不会继续飞行。
+    World thrown; thrown.load(0); thrown.level.enemies.clear();
+    Enemy flyingTarget; flyingTarget.body = {400, 480, 26, 28}; flyingTarget.alive = true;
+    thrown.level.enemies.push_back(flyingTarget);
+    thrown.launchGrenade(350, 480, 600, 0);
+    for (int i = 0; i < 12 && thrown.grenadeActive; ++i) thrown.updateGrenade(FixedStep);
+    expect(!thrown.grenadeActive && !thrown.level.enemies.front().alive, "Thrown grenade collision failed");
+    // BOSS 满血 12 点；手榴弹每颗 4 点，必须三颗才能击杀。
+    World bossBlast; bossBlast.load(14);
+    const int bossX = static_cast<int>(bossBlast.level.bossBody.x + bossBlast.level.bossBody.w * 0.5f);
+    const int bossY = static_cast<int>(bossBlast.level.bossBody.y + bossBlast.level.bossBody.h * 0.5f);
+    bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
+    bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
+    expect(bossBlast.bossHealth == 4 && !bossBlast.won, "Grenade boss damage failed");
+    bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
+    expect(bossBlast.bossHealth == 0, "Grenade boss three-hit kill failed");
+    std::filesystem::remove(grow.path);
     Menu shop; shop.selected = 5; shop.activate();
     expect(shop.page == Page::Shop && shop.itemCount() == 3, "Shop entry missing");
     shop.selected = 2; shop.activate(); expect(shop.page == Page::Home, "Shop return failed");

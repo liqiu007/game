@@ -15,6 +15,147 @@ bool overlaps(const Rect& a, const Rect& b) {
     return a.x < b.right() && a.right() > b.x && a.y < b.bottom() && a.bottom() > b.y;
 }
 
+void World::launchGrenade(float x, float y, float vx, float vy) {
+    // 从手心生成，按固定重力抛物线飞行；是否爆炸完全由 updateGrenade 的首次碰撞决定。
+    grenadeActive = true;
+    grenadeX = x;
+    grenadeY = y;
+    grenadeVX = vx;
+    grenadeVY = vy;
+}
+
+void World::updateGrenade(float dt) {
+    // 爆炸光圈只影响表现，不参与规则判定。
+    if (explosionTimer > 0) explosionTimer = std::max(0.0f, explosionTimer - dt);
+    if (!grenadeActive) return;
+    constexpr float Gravity = 1550.0f;
+    constexpr float HitRadius = 5.0f;
+    grenadeVY += Gravity * dt;
+    grenadeX += grenadeVX * dt;
+    grenadeY += grenadeVY * dt;
+
+    const auto hitRect = [](float cx, float cy, float r, const Rect& rect) {
+        // 圆与矩形最近点距离，既用于小弹体接触，也用于爆炸范围。
+        const float nx = std::clamp(cx, rect.x, rect.right());
+        const float ny = std::clamp(cy, rect.y, rect.bottom());
+        const float dx = cx - nx, dy = cy - ny;
+        return dx * dx + dy * dy <= r * r;
+    };
+
+    // 第一个碰到的敌人/地块即引爆；玩家本身不参与碰撞，避免刚出手就炸。
+    for (const auto& enemy : level.enemies)
+        if (enemy.alive && hitRect(grenadeX, grenadeY, HitRadius, enemy.body)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    if (level.boss && bossHealth > 0 && hitRect(grenadeX, grenadeY, HitRadius, level.bossBody)) {
+        detonateGrenade(grenadeX, grenadeY);
+        return;
+    }
+    for (std::size_t i = 0; i < level.platforms.size(); ++i)
+        if (platformSolid(i) && hitRect(grenadeX, grenadeY, HitRadius, level.platforms[i])) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    // 机关同样算“第一个目标”：弹体撞到任意机关就原地爆炸，不会穿过去。
+    for (const auto& trap : level.overheadTraps)
+        if (trap.body.w > 0 && hitRect(grenadeX, grenadeY, HitRadius, trap.body)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    for (const auto& laser : level.lasers)
+        if (laser.body.w > 0 && hitRect(grenadeX, grenadeY, HitRadius, laser.body)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    for (const auto& saw : level.saws)
+        if (saw.body.w > 0 && hitRect(grenadeX, grenadeY, HitRadius, saw.body)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    for (const auto& cannon : level.cannons)
+        if (cannon.body.w > 0 && hitRect(grenadeX, grenadeY, HitRadius, cannon.body)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    for (const auto& fist : level.fists)
+        if (fist.body.w > 0 && hitRect(grenadeX, grenadeY, HitRadius, fist.body)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    for (const auto& spike : level.fallingSpikes)
+        if (spike.body.w > 0 && hitRect(grenadeX, grenadeY, HitRadius, spike.body)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    for (const auto& spike : level.spikes)
+        if (spike.w > 0 && hitRect(grenadeX, grenadeY, HitRadius, spike)) {
+            detonateGrenade(grenadeX, grenadeY);
+            return;
+        }
+    // 没有碰到任何目标：掉出地图后直接消失，不产生爆炸。
+    if (grenadeY > ScreenHeight + 80 || grenadeX < -120 || grenadeX > level.width + 120)
+        grenadeActive = false;
+}
+
+void World::detonateGrenade(float x, float y) {
+    // 爆炸中心固定，先清敌人再处理地形：范围内普通地块变脆弱，已脆弱地块立即坍塌。
+    grenadeActive = false;
+    explosionTimer = 0.45f;
+    explosionX = x;
+    explosionY = y;
+    const auto hitRect = [](float cx, float cy, float r, const Rect& rect) {
+        const float nx = std::clamp(cx, rect.x, rect.right());
+        const float ny = std::clamp(cy, rect.y, rect.bottom());
+        const float dx = cx - nx, dy = cy - ny;
+        return dx * dx + dy * dy <= r * r;
+    };
+    for (std::size_t i = 0; i < level.enemies.size(); ++i) {
+        auto& enemy = level.enemies[i];
+        if (!enemy.alive || !hitRect(x, y, GrenadeRadius, enemy.body)) continue;
+        enemy.alive = false;
+        scoring.defeatEnemy(i);
+    }
+    if (level.boss && bossHealth > 0 && hitRect(x, y, GrenadeRadius, level.bossBody)) {
+        // 手榴弹对 BOSS 造成 4 点伤害；BOSS 满血 12 点，正好需要三颗。
+        bossHealth = std::max(0, bossHealth - 4);
+        if (bossHealth == 0) scoring.defeatBoss();
+    }
+    // 普通地块进入脆弱列表；原本就脆弱的直接坍塌。
+    for (std::size_t i = 0; i < level.platforms.size(); ++i) {
+        if (!hitRect(x, y, GrenadeRadius, level.platforms[i])) continue;
+        auto found = std::find_if(level.fragile.begin(), level.fragile.end(),
+            [&](const FragilePlatform& piece) { return piece.index == i; });
+        if (found != level.fragile.end()) found->collapsed = true;
+        else level.fragile.push_back({i});
+    }
+    // 障碍物用“移出地图 + 尺寸归零”清除，保持尖刺分组索引和其它机关的编号稳定。
+    for (auto& spike : level.spikes)
+        if (spike.w > 0 && hitRect(x, y, GrenadeRadius, spike)) spike = {-10000, -10000, 0, 0};
+    for (auto& trap : level.overheadTraps)
+        if (trap.body.w > 0 && hitRect(x, y, GrenadeRadius, trap.body)) trap.body = {-10000, -10000, 0, 0};
+    for (auto& laser : level.lasers)
+        if (laser.body.w > 0 && hitRect(x, y, GrenadeRadius, laser.body)) laser.body = {-10000, -10000, 0, 0};
+    for (auto& saw : level.saws)
+        if (saw.body.w > 0 && hitRect(x, y, GrenadeRadius, saw.body)) { saw.body = {-10000, -10000, 0, 0}; saw.range = 0; }
+    for (auto& cannon : level.cannons)
+        if (cannon.body.w > 0 && hitRect(x, y, GrenadeRadius, cannon.body)) cannon.body = {-10000, -10000, 0, 0};
+    for (auto& fist : level.fists)
+        if (fist.body.w > 0 && hitRect(x, y, GrenadeRadius, fist.body)) fist.body = {-10000, -10000, 0, 0};
+    for (auto& falling : level.fallingSpikes)
+        if (falling.body.w > 0 && hitRect(x, y, GrenadeRadius, falling.body)) {
+            falling.body = {-10000, -10000, 0, 0};
+            falling.homeY = -10000;
+            falling.phase = FallingPhase::Idle;
+        }
+}
+
+void World::setGrowth(int speedUpgrades, int jumpUpgrades) {
+    // 升级次数限制在 0..15；属性值完全由公式推导，避免在多个界面保存派生状态。
+    speedStat = 10.0f + 0.618f * static_cast<float>(std::clamp(speedUpgrades, 0, 15));
+    jumpStat = 10.0f + 0.618f * static_cast<float>(std::clamp(jumpUpgrades, 0, 15));
+}
+
 Level Level::tutorial() {
     // 坐标原点在左上角，Y 向下增加。依次配置平台、尖刺、存档点与终点，
     // 最后配置出生位置、对应分值及地图宽度；修改数组时保持分值索引对应。
@@ -52,6 +193,9 @@ void World::resetPlayer() {
     for (auto& cannon : level.cannons) cannon.timer = 0;
     for (auto& fist : level.fists) fist.timer = 0;
     projectiles.clear(); bossHealth = 12; bossTimer = 0; shootCooldown = 0; facing = 1;
+    // 重生/重开时清掉空中的手榴弹与爆炸光圈，避免上一局的弹体跨局面生效。
+    grenadeActive = false;
+    explosionTimer = 0;
     for (auto& f : level.fragile) { f.timer = 0.65f; f.touched = false; f.collapsed = false; }
     for (auto& e : level.enemies) { e.body.x = e.left; e.alive = true; e.direction = 1; e.attackTimer = e.axeFlash = 0; }
     // 第一步：复位机关与死亡标记，保留本局累计积分和存档点。
@@ -77,9 +221,9 @@ void World::resetPlayer() {
             player.grounded = true;
     }
 }
-void World::die(const wchar_t* reason) {
-    // 已死亡或已通关不重复处理；记录原因、死亡次数和分数快照。
-    if (dead || won) return;
+void World::die(const wchar_t* reason, bool force) {
+    // 已死亡或已通关不重复处理；测试无敌只屏蔽非强制死亡。
+    if (dead || won || (invincible && !force)) return;
     health = 0;
     dead = true;
     // 深渊死亡将喷溅位置限制在画面底部，让反馈仍可见。
@@ -106,9 +250,11 @@ void World::update(const Input& requestedInput, float dt) {
     elapsed += dt;
     advanceAdventure(*this, dt);
     // 第二步：把方向输入转换成水平速度；只有剩余跳跃次数时才响应跳跃。
-    constexpr float Speed = 250, Gravity = 1550;
-    player.vx = (static_cast<int>(input.right) - static_cast<int>(input.left)) * Speed;
-    updateJumpFeel(player, input, dt);
+    // 基础速度 250 px/s 对应 10 点属性；养成后按同一比例线性放大。
+    constexpr float Gravity = 1550;
+    const float speed = 250.0f * (speedStat / 10.0f);
+    player.vx = (static_cast<int>(input.right) - static_cast<int>(input.left)) * speed;
+    updateJumpFeel(player, input, dt, jumpStat / 10.0f);
     // 第三步：累积重力并限制下落速度，控制每个固定步长的移动距离。
     player.vy = std::min(player.vy + Gravity * dt, 800.0f);
     // S 在空中转为快速下落；不穿透地面，W 与 S 同时按下时优先起跳。
@@ -150,6 +296,8 @@ void World::update(const Input& requestedInput, float dt) {
     }
 
     scoring.advanceDistance(player.body.x - level.spawnX);
+    // 手榴弹在危险判定前推进，爆炸可以先清掉范围内的尖刺/敌人，再让玩家继续。
+    updateGrenade(dt);
     // 第六步：先更新整组尖刺的动态尺寸，再用相同外框检查危险碰撞。
     spikeActivity.update(player.body, level.spikes, dt);
     for (std::size_t i = 0; i < level.spikes.size(); ++i) {
@@ -165,8 +313,12 @@ void World::update(const Input& requestedInput, float dt) {
     for (const auto& trap : level.overheadTraps) if (hitOverheadTrap(trap, *this)) return;
     if (!updateCombat(*this, input, before, dt)) return;
     if (!finishAdventure(*this, dt)) return;
-    // 第八步：越出底部也算死亡；死亡立即返回，不在同一步额外发放积分。
-    if (player.body.y > ScreenHeight + 80) { die(L"你坠入了深渊"); return; }
+    // 第八步：越出底部也算死亡；无敌时原地拉回最近存档点，不扣体力也不计死亡。
+    if (player.body.y > ScreenHeight + 80) {
+        if (invincible) { resetPlayer(); return; }
+        die(L"你坠入了深渊");
+        return;
+    }
     // 第九步：存活时更新得分，再激活存档点或触发终点。
     scoring.update(before, player, level);
     // 只有存活时接触金币才发分，死亡当步不领取；已吃金币不会因重生再出现。
@@ -189,8 +341,8 @@ void World::update(const Input& requestedInput, float dt) {
 void World::resetBlood() { health = MaxHealth; hurtCooldown = 0; }
 void World::updateBlood(float dt) { hurtCooldown = std::max(0.0f, hurtCooldown - dt); }
 void World::hurt(const wchar_t* reason, int damage) {
-    // 同一次接触和同时命中的机关在无敌期内不会连续扣血。
-    if (dead || won || hurtCooldown > 0) return;
+    // 同一次接触和同时命中的机关在无敌期内不会连续扣血；测试无敌则完全免伤。
+    if (invincible || dead || won || hurtCooldown > 0) return;
     health = std::max(0, health - std::max(0, damage));
     hurtCooldown = 1.0f;
     if (health == 0) die(reason);
