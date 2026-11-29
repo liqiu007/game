@@ -43,7 +43,7 @@ void runEconomyTests() {
     bool current[256]{}, previous[256]{};
     current['4'] = true;
     World awake; awake.load(0, false);
-    expect(potionPressed(current, previous) && awake.tryUsePotion(loaded) && awake.player.caffeineSeconds == 6, "Potion activation");
+    expect(potionPressed(current, previous) && awake.tryUsePotion(loaded) && awake.player.stunShields == 3, "Potion activation");
     previous['4'] = true;
     expect(!potionPressed(current, previous) && !awake.tryUsePotion(loaded) && loaded.potions == 1, "Potion repeat");
     awake.projectiles.push_back({awake.player.body,0,0,2,true,ShotKind::Text,L"NS方程"});
@@ -51,17 +51,23 @@ void runEconomyTests() {
     expect(awake.player.stun == 0, "Potion immunity");
     Input right{}; right.right = true;
     awake.update(right, FixedStep);
-    expect(std::abs(awake.player.vx - 287.5f) < 0.01f, "Potion speed");
+    expect(std::abs(awake.player.vx - 250.0f) < 0.01f, "Potion speed");
     ticks(awake, static_cast<int>(std::ceil(6.0f / FixedStep)));
     awake.update(right, FixedStep);
-    expect(awake.player.caffeineSeconds == 0 && std::abs(awake.player.vx - 250.0f) < 0.01f, "Potion expiry");
+    expect(awake.player.stunShields == 2, "Unused shields expired");
+    for (int remaining = 1; remaining >= 0; --remaining) {
+        expect(!awake.tryUsePotion(loaded) && loaded.potions == 1, "Active shields allowed refill");
+        awake.projectiles.push_back({awake.player.body,0,0,2,true,ShotKind::Text,L"NS方程"});
+        updateCombat(awake, {}, awake.player, FixedStep);
+        expect(awake.player.stunShields == remaining && awake.player.stun == 0, "Shield count mismatch");
+    }
     awake.projectiles.push_back({awake.player.body,0,0,2,true,ShotKind::Text,L"NS方程"});
     updateCombat(awake, {}, awake.player, FixedStep);
     expect(awake.player.stun > 0 && !awake.tryUsePotion(loaded), "Stun blocks potion");
     awake.restart();
     expect(awake.tryUsePotion(loaded), "Second bottle");
     awake.die(L"测试");
-    expect(awake.player.caffeineSeconds == 0 && loaded.potions == 0, "Potion death reset");
+    expect(awake.player.stunShields == 0 && loaded.potions == 0, "Potion death reset");
     // 模拟版本 5 档案，手雷后的第一组星级与积分不能误读为药水。
     {
         std::ofstream old(medicine.path);
@@ -204,6 +210,14 @@ void runEconomyTests() {
     shop.selected=0; expect(shop.activate()==MenuAction::Owned && !shop.shopModal, "Owned item opened dialog");
     std::filesystem::remove(account.path); account=previousWallet;
     shop.selected = 4; shop.activate(); expect(shop.page == Page::Home, "Shop return failed");
+    // 局内商店先关闭购买弹窗，再通过返回项恢复游戏。
+    shop.openPlayShop();
+    shop.shopModal = true;
+    shop.back();
+    expect(shop.page == Page::Shop && !shop.shopModal, "Cancel should stay in shop");
+    shop.selected = 4;
+    shop.activate();
+    expect(shop.page == Page::Playing, "Shop should resume game");
     // 无尽重生恢复金币并允许再次计数；闯关重生保留已吃状态。
     World refill; refill.load(0, true);
     refill.level.coins[0].collected = true; refill.scoring.collectCoin(0);

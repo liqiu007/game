@@ -86,7 +86,7 @@ struct Player {
     float coyote = 0, jumpBuffer = 0, jumpCut = 0;
     float animTime = 0, runPhase = 0, squash = 0, stretch = 0, springCooldown = 0;
     float stun = 0;
-    float caffeineSeconds = 0;
+    int stunShields = 0;
     int standingSky = -1;
 };
 // 关卡使用世界坐标；分值数组与对应的尖刺/平台数组按索引匹配。

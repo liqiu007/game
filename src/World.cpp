@@ -224,8 +224,8 @@ void World::resetPlayer() {
 }
 bool World::tryUsePotion(Account& wallet) {
     // 每次按键最多喝一瓶，正在眩晕或药效尚存时均不扣库存。
-    if (dead || won || player.stun > 0 || player.caffeineSeconds > 0 || !wallet.usePotion()) return false;
-    player.caffeineSeconds = 6.0f;
+    if (dead || won || player.stun > 0 || player.stunShields > 0 || !wallet.usePotion()) return false;
+    player.stunShields = 3;
     return true;
 }
 
@@ -233,7 +233,7 @@ void World::die(const wchar_t* reason, bool force) {
     // 已死亡或已通关不重复处理；测试无敌只屏蔽非强制死亡。
     if (dead || won || (invincible && !force)) return;
     health = 0;
-    player.caffeineSeconds = 0;
+    player.stunShields = 0;
     dead = true;
     // 深渊死亡将喷溅位置限制在画面底部，让反馈仍可见。
     deathBurst.emit(player.body.x + player.body.w / 2,
@@ -261,7 +261,7 @@ void World::update(const Input& requestedInput, float dt) {
     // 第二步：把方向输入转换成水平速度；只有剩余跳跃次数时才响应跳跃。
     // 基础速度 250 px/s 对应 10 点属性；养成后按同一比例线性放大。
     constexpr float Gravity = 1550;
-    const float speed = 250.0f * (speedStat / 10.0f) * (player.caffeineSeconds > 0 ? 1.15f : 1.0f);
+    const float speed = 250.0f * (speedStat / 10.0f);
     player.vx = (static_cast<int>(input.right) - static_cast<int>(input.left)) * speed;
     updateJumpFeel(player, input, dt, jumpStat / 10.0f);
     // 第三步：累积重力并限制下落速度，控制每个固定步长的移动距离。
@@ -321,7 +321,6 @@ void World::update(const Input& requestedInput, float dt) {
     // 第七步：检查倒挂尖刺和上下夹击；上排尺寸跟随同一组进度，死亡当步不加分。
     for (const auto& trap : level.overheadTraps) if (hitOverheadTrap(trap, *this)) return;
     if (!updateCombat(*this, input, before, dt)) return;
-    player.caffeineSeconds = std::max(0.0f, player.caffeineSeconds - dt);
     if (!finishAdventure(*this, dt)) return;
     // 第八步：越出底部也算死亡；无敌时原地拉回最近存档点，不扣体力也不计死亡。
     if (player.body.y > ScreenHeight + 80) {

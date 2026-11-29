@@ -28,7 +28,7 @@ void fill(int x, int y, int right, int bottom, COLORREF color) {
 // 商品排列与点击区域共享同一组尺寸，返回入口位于顶栏。
 constexpr int cardStart = 54, cardStep = 216, cardWidth = 204, cardTop = 135, cardHeight = 295;
 const wchar_t* productNames[]{L"暖阳金配色", L"玫瑰红配色", L"手榴弹", L"咖啡因浓缩剂"};
-const wchar_t* descriptions[]{L"将角色外观换成暖阳金。", L"将角色外观换成玫瑰红。", L"按 3 取出，点击鼠标投掷，对爆炸范围内的敌人造成伤害。", L"按 4 使用，6 秒内免疫 GPT 眩晕，移速提高 15%。最多携带 2 瓶。"};
+const wchar_t* descriptions[]{L"将角色外观换成暖阳金。", L"将角色外观换成玫瑰红。", L"按 3 取出，点击鼠标投掷，对爆炸范围内的敌人造成伤害。", L"按 4 使用，抵挡接下来 3 次 GPT 眩晕弹幕，次数用完后可再喝。最多携带 2 瓶。"};
 constexpr int prices[]{30,50,20,Account::PotionPrice};
 bool owned(int i) { return i < 2 && (account.owned & (1 << i)); }
 int dialogButton(int x,int y) {
@@ -67,7 +67,7 @@ std::wstring Menu::itemText(int index) const {
     }
     if (page == Page::Shop) {
         if (index == 3) return L"咖啡因浓缩剂 ×1    12 金币";
-        if (index == 4) return L"返回主页面";
+        if (index == 4) return shopFromPlay ? L"返回游戏" : L"返回主页面";
         if (index == 2) return L"手榴弹 ×1    20 金币";
         const wchar_t* names[]{L"暖阳金配色", L"玫瑰红配色"};
         return std::wstring(names[index]) + ((account.owned & (1 << index)) ? L"  已拥有 / 装备" : (index == 0 ? L"  30 金币" : L"  50 金币"));
@@ -139,10 +139,23 @@ MenuAction Menu::click(int x, int y) {
     selected = index;
     return activate();
 }
+// 记录局内商店的返回位置，取消购买时仍留在商店。
+void Menu::openPlayShop() {
+    page = Page::Shop;
+    selected = 0;
+    shopFromPlay = true;
+    shopModal = false;
+    shopMessage.clear();
+}
 void Menu::home() { page = Page::Home; selected = hasSession ? 1 : 0; }
 void Menu::back() {
     if (shopModal) { shopModal=false; return; }
     shopMessage.clear();
+    if (page == Page::Shop && shopFromPlay) {
+        shopFromPlay = false;
+        page = Page::Playing;
+        return;
+    }
     // 选关返回模式页，其余菜单返回首页，保留正在进行的游戏。
     if (page == Page::Levels) { page = Page::Modes; selected = 0; } else home();
 }
@@ -173,7 +186,7 @@ MenuAction Menu::activate() {
             if (selected<2) settings.playerPalette=6+selected;
             shopMessage=selected==3 ? L"购买成功，药水已入库" : selected==2 ? L"购买成功，库存已增加 1 枚" : L"购买成功，已装备";
         } else if (selected==3 && account.potions >= Account::PotionLimit) { shopMessage=L"已达上限"; return MenuAction::Denied; }
-        else if (selected==4) { shopMessage.clear(); home(); }
+        else if (selected==4) back();
         else if (owned(selected)) { settings.playerPalette=6+selected; shopMessage=L"已拥有，已装备"; return MenuAction::Owned; }
         else if (account.coins<prices[selected]) { shopMessage=L"金币不足，还差 " + std::to_wstring(prices[selected]-account.coins) + L" 金币"; return MenuAction::Denied; }
         else { shopMessage.clear(); shopModal=true; confirmPurchase=false; }
@@ -213,7 +226,7 @@ void Menu::renderShop() const {
     if(selected<4) {
         text(80,480,productNames[selected],26,white); text(80,520,descriptions[selected],19,muted);
         text(80,561,!shopMessage.empty()?shopMessage:selected==3 && account.potions>=Account::PotionLimit?L"已达上限":owned(selected)?L"已拥有 · Enter 装备":account.coins<prices[selected]?L"金币不足":L"方向键选择 · Enter 或点击购买",19,cyan);
-    } else text(80,512,L"Enter 返回主页面",22,white);
+    } else text(80,512,shopFromPlay ? L"Enter 返回游戏" : L"Enter 返回主页面",22,white);
     if(!shopModal) return;
     // 将当前帧变暗，保留卡片轮廓，再绘制独占输入的确认框。
     auto pixels=GetImageBuffer(GetWorkingImage()); for(int j=0;j<960*640;++j) pixels[j]=(pixels[j]>>2)&0x003f3f3f;

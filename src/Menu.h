@@ -33,11 +33,13 @@ public:
     void hover(int x, int y);
     MenuAction click(int x, int y);
     MenuAction activate();
+    void openPlayShop();
     void home();
     void back();
     // 绘制主页面、模式页、十五关选择页和设置页，不推进世界计时。
     void render() const;
 private:
+    bool shopFromPlay = false;
     void renderShop() const;
     int hit(int x, int y) const;
 };
