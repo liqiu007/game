@@ -8,7 +8,8 @@ void buildAdventureRoute(Level& level);
 void resetAdventure(World& world);
 // 先移动平台并带动乘客，再应用输入；物理后处理单向落地、弹簧和危险。
 void advanceAdventure(World& world, float dt);
-void updateJumpFeel(Player& player, const Input& input, float dt);
+// jumpScale 默认 1.0；养成系统用基础 10 点属性换算出的倍率放大普通起跳。
+void updateJumpFeel(Player& player, const Input& input, float dt, float jumpScale = 1.0f);
 void landOnSky(World& world, float previousBottom);
 bool finishAdventure(World& world, float dt);
 bool skyActive(const SkyPlatform& platform, float elapsed);

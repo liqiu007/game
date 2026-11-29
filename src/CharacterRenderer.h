@@ -2,6 +2,8 @@
 #pragma once
 #include "World.h"
 namespace game {
+// 商店和战斗共用的手榴弹图标。
+void drawGrenadeIcon(int x,int y,int r);
 // 角色碰撞盒仍为 24×28；头发、鲸鱼尾与头饰仅为装饰。
 void drawWhaleGirl(float centerX, float centerY, float scale, int facing, int palette,
     float time, float runPhase, bool airborne, float squash, float stretch,

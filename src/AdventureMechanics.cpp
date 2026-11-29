@@ -65,7 +65,7 @@ void advanceAdventure(World& w, float dt) {
     // 第二步：视觉反馈计时使用模拟时间，暂停和死亡时不会继续闪动。
     for (auto& s : w.level.springs) s.flash = std::max(0.0f, s.flash - dt);
 }
-void updateJumpFeel(Player& p, const Input& input, float dt) {
+void updateJumpFeel(Player& p, const Input& input, float dt, float jumpScale) {
     // 第一步：参考上游的 0.1 秒土狼时间和 0.12 秒跳跃缓冲，按本项目高度适配。
     p.animTime += dt; p.runPhase += std::abs(p.vx) * dt * 0.055f;
     p.squash = std::max(0.0f, p.squash - dt * 5);
@@ -78,7 +78,8 @@ void updateJumpFeel(Player& p, const Input& input, float dt) {
     if (p.jumpBuffer > 0 && (p.grounded || p.coyote > 0 || p.jumpsLeft > 0)) {
         if (p.grounded || p.coyote > 0) p.jumpsLeft = 1; else --p.jumpsLeft;
         ++p.jumpSerial;
-        p.vy = -540; p.grounded = false; p.standingSky = -1;
+        // 跳跃初速随弹跳属性线性增长；弹簧仍保持固定初速，避免养成破坏机关节奏。
+        p.vy = -540.0f * std::max(0.5f, jumpScale); p.grounded = false; p.standingSky = -1;
         p.coyote = p.jumpBuffer = 0; p.jumpCut = 0.13f; p.stretch = 1;
     }
     // 第三步：松开 W 只截断一次上升，短按小跳；弹簧没有此截断窗口。

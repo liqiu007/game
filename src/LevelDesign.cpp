@@ -437,6 +437,9 @@ void World::load(int index, bool endlessMode) {
     // 加载模式时清除上一局状态；继续游戏不调用这里，因此不会丢失进度。
     chapter = std::clamp(index, 0, 14);
     endless = endlessMode;
+    // 读档或换关时先回到基础属性；正式闯关随后由 Game::applyGrowth 应用账户成长。
+    speedStat = 10.0f;
+    jumpStat = 10.0f;
     level = Level::campaign(chapter);
     if (endless) {
         // 无尽模式从安全起点开始，前方按固定规则生成，永远没有终点判定。

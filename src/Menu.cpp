@@ -25,6 +25,24 @@ void fill(int x, int y, int right, int bottom, COLORREF color) {
     setfillcolor(color);
     solidrectangle(x, y, right, bottom);
 }
+// 商品排列与点击区域共享同一组尺寸，返回入口位于顶栏。
+constexpr int cardStart = 54, cardStep = 292, cardWidth = 268, cardTop = 135, cardHeight = 295;
+const wchar_t* productNames[]{L"暖阳金配色", L"玫瑰红配色", L"手榴弹"};
+const wchar_t* descriptions[]{L"将角色外观换成暖阳金。", L"将角色外观换成玫瑰红。", L"按 3 取出，点击鼠标投掷，对爆炸范围内的敌人造成伤害。"};
+constexpr int prices[]{30,50,20};
+bool owned(int i) { return i < 2 && (account.owned & (1 << i)); }
+int dialogButton(int x,int y) {
+    if (y < 350 || y >= 402) return -1;
+    if (x >= 290 && x < 468) return 0;
+    return x >= 492 && x < 670 ? 1 : -1;
+}
+void centeredShop(int cx,int y,const std::wstring& s,int size,COLORREF color) {
+    settextstyle(size,0,L"Microsoft YaHei"); text(cx-textwidth(s.c_str())/2,y,s,size,color);
+}
+void shopCoin(int x,int y) {
+    setfillcolor(RGB(245,180,57)); solidcircle(x,y,10);
+    setlinecolor(RGB(255,231,150)); circle(x,y,7); line(x,y-4,x,y+4);
+}
 void spike(int x, int y, bool downward) {
     // 用相同底座宽度绘制正向或倒挂尖刺，作为菜单中的关卡示意。
     POINT points[3]{{x, y}, {x + 24, y}, {x + 12, y + (downward ? 48 : -48)}};
@@ -34,7 +52,7 @@ void spike(int x, int y, bool downward) {
 }
 int Menu::itemCount() const {
     // 闯关模式内有十五关和返回按钮；无尽模式直接启动持续生成的地图。
-    return page == Page::Shop ? 3 : page == Page::Home ? 6 : (page == Page::Levels ? 16 : (page == Page::Settings ? 5 : (page == Page::Modes ? 3 : 0)));
+    return page == Page::Shop ? 4 : page == Page::Home ? 6 : (page == Page::Levels ? 16 : (page == Page::Settings ? 5 : (page == Page::Modes ? 3 : 0)));
 }
 bool Menu::enabled(int index) const {
     return index >= 0 && index < itemCount() && !(page == Page::Levels && index < 15 && index >= account.unlocked) && !(page == Page::Home && index == 1 && !hasSession);
@@ -48,7 +66,8 @@ std::wstring Menu::itemText(int index) const {
         return index >= 0 && index < 6 ? items[index] : L"";
     }
     if (page == Page::Shop) {
-        if (index == 2) return L"返回主页面";
+        if (index == 3) return L"返回主页面";
+        if (index == 2) return L"手榴弹 ×1    20 金币";
         const wchar_t* names[]{L"暖阳金配色", L"玫瑰红配色"};
         return std::wstring(names[index]) + ((account.owned & (1 << index)) ? L"  已拥有 / 装备" : (index == 0 ? L"  30 金币" : L"  50 金币"));
     }
@@ -78,6 +97,8 @@ std::wstring Menu::itemText(int index) const {
 }
 void Menu::move(int direction) {
     // 循环选择并跳过禁用项，让无进度时的键盘操作跳过继续按钮。
+    if (shopModal) { confirmPurchase = !confirmPurchase; return; }
+    shopMessage.clear();
     const int count = itemCount();
     if (count == 0) return;
     do { selected = (selected + direction + count) % count; } while (!enabled(selected));
@@ -85,6 +106,14 @@ void Menu::move(int direction) {
 int Menu::hit(int x, int y) const {
     // 间隔区域不算点击，按钮最右和最下边缘也不越界到下一项。
     // 正方形卡片的鼠标命中与显示位置一致。
+    if (page == Page::Shop) {
+        if (x >= 790 && x < 935 && y >= 20 && y < 85) return 3;
+        for (int i=0;i<3;++i) {
+            int left=cardStart+i*cardStep;
+            if (x>=left && x<left+cardWidth && y>=cardTop && y<cardTop+cardHeight) return i;
+        }
+        return -1;
+    }
     if (page == Page::Levels) {
         if (x >= 64 && x < 250 && y >= 550 && y < 590) return 15;
         if (x < 64 || y < 210) return -1;
@@ -96,10 +125,13 @@ int Menu::hit(int x, int y) const {
     return index < itemCount() && (y - ButtonY) % ButtonStep < ButtonHeight ? index : -1;
 }
 void Menu::hover(int x, int y) {
+    if (shopModal) { int button=dialogButton(x,y); if(button>=0) confirmPurchase=button==0; return; }
+    if (enabled(hit(x,y)) && hit(x,y)!=selected) shopMessage.clear();
     const int index = hit(x, y);
     if (enabled(index)) selected = index;
 }
 MenuAction Menu::click(int x, int y) {
+    if (shopModal) { int button=dialogButton(x,y); if(button<0) return MenuAction::None; confirmPurchase=button==0; return activate(); }
     // 鼠标点击先检查命中与可用性，再复用键盘确认流程。
     const int index = hit(x, y);
     if (!enabled(index)) return MenuAction::None;
@@ -108,6 +140,8 @@ MenuAction Menu::click(int x, int y) {
 }
 void Menu::home() { page = Page::Home; selected = hasSession ? 1 : 0; }
 void Menu::back() {
+    if (shopModal) { shopModal=false; return; }
+    shopMessage.clear();
     // 选关返回模式页，其余菜单返回首页，保留正在进行的游戏。
     if (page == Page::Levels) { page = Page::Modes; selected = 0; } else home();
 }
@@ -129,10 +163,18 @@ MenuAction Menu::activate() {
         if (selected < 15) { chosenLevel = selected; endlessMode = false; page = Page::Playing; return MenuAction::Start; }
         back();
     } else if (page == Page::Shop) {
-        // 原子保存成功才扣款，已拥有的配色再次点击只装备。
-        if (selected == 2) home();
-        else if (account.buy(selected)) { settings.playerPalette = 6 + selected; shopMessage = L"已装备！"; }
-        else shopMessage = L"余额不足或存档不可写，未扣款。";
+        // 模态期间锁定商品，只有二次确认才调用账户购买事务。
+        if (shopModal) {
+            shopModal=false;
+            if (!confirmPurchase) return MenuAction::None;
+            bool ok = selected==2 ? account.buyGrenade() : account.buy(selected);
+            if (!ok) { shopMessage=L"购买失败，请检查余额或存档"; return MenuAction::Denied; }
+            if (selected<2) settings.playerPalette=6+selected;
+            shopMessage=selected==2 ? L"购买成功，库存已增加 1 枚" : L"购买成功，已装备";
+        } else if (selected==3) { shopMessage.clear(); home(); }
+        else if (owned(selected)) { settings.playerPalette=6+selected; shopMessage=L"已拥有，已装备"; return MenuAction::Owned; }
+        else if (account.coins<prices[selected]) { shopMessage=L"金币不足，还差 " + std::to_wstring(prices[selected]-account.coins) + L" 金币"; return MenuAction::Denied; }
+        else { shopMessage.clear(); shopModal=true; confirmPurchase=false; }
     } else if (page == Page::Settings) {
         // 第三步：修改可立即生效的设置，设置页面自身不改变世界状态。
         if (selected == 0) settings.showHints = !settings.showHints;
@@ -144,7 +186,37 @@ MenuAction Menu::activate() {
     }
     return MenuAction::None;
 }
+void Menu::renderShop() const {
+    // 顶栏展示账户余额，商品区依次绘制图像、价格与拥有状态。
+    const auto white=RGB(235,242,250), muted=RGB(160,180,200), gold=RGB(255,211,106), cyan=RGB(92,220,234);
+    setbkmode(TRANSPARENT); fill(0,0,960,640,RGB(15,23,38)); fill(0,0,960,99,RGB(25,39,57));
+    text(54,28,L"游戏商店",38,white); shopCoin(604,49); text(626,34,std::to_wstring(account.coins),24,gold);
+    text(800,34,L"Esc 返回",22,selected==3 ? cyan : muted);
+    for(int i=0;i<3;++i) {
+        int x=cardStart+i*cardStep,cx=x+cardWidth/2;
+        fill(x,cardTop,x+cardWidth,430,RGB(32,46,64)); fill(x+2,cardTop+2,x+cardWidth-2,297,RGB(37,55,73));
+        if(i==2) drawGrenadeIcon(cx,211,28); else drawWhaleGirl(static_cast<float>(cx),201,2,1,6+i,0,0,false,0,0);
+        centeredShop(cx,264,productNames[i],20,white);
+        shopCoin(cx-16,326); text(cx+2,311,std::to_wstring(prices[i]),25,account.coins<prices[i]?RGB(255,125,120):gold);
+        std::wstring state=i==2 ? (account.grenades ? L"已拥有 ×"+std::to_wstring(account.grenades) : L"未拥有") : (owned(i)?L"已拥有":L"未拥有");
+        centeredShop(cx,377,state,21,(owned(i)||(i==2&&account.grenades))?cyan:muted);
+        setlinestyle(PS_SOLID,selected==i?3:1); setlinecolor(selected==i?cyan:RGB(65,83,104)); rectangle(x,cardTop,x+cardWidth,430); setlinestyle(PS_SOLID,1);
+    }
+    // 底栏随选择更新。消耗品即便已有库存也可以补货。
+    fill(54,463,906,610,RGB(25,39,57));
+    if(selected<3) {
+        text(80,480,productNames[selected],26,white); text(80,520,descriptions[selected],19,muted);
+        text(80,561,!shopMessage.empty()?shopMessage:owned(selected)?L"已拥有 · Enter 装备":account.coins<prices[selected]?L"金币不足":L"方向键选择 · Enter 或点击购买",19,cyan);
+    } else text(80,512,L"Enter 返回主页面",22,white);
+    if(!shopModal) return;
+    // 将当前帧变暗，保留卡片轮廓，再绘制独占输入的确认框。
+    auto pixels=GetImageBuffer(GetWorkingImage()); for(int j=0;j<960*640;++j) pixels[j]=(pixels[j]>>2)&0x003f3f3f;
+    fill(234,211,726,431,RGB(36,52,72)); centeredShop(480,242,std::wstring(L"是否购买 ")+productNames[selected]+L"？",30,white);
+    centeredShop(480,302,L"消耗 "+std::to_wstring(prices[selected])+L" 金币",21,gold);
+    for(int i=0;i<2;++i) { int x=i?492:290; fill(x,350,x+178,402,((i==0)==confirmPurchase)?RGB(39,113,127):RGB(54,70,90)); centeredShop(x+89,363,i?L"取消":L"确认购买",21,white); }
+}
 void Menu::render() const {
+    if (page == Page::Shop) { renderShop(); return; }
     // 绘制步骤一：沿用游戏的深色网格配色，菜单不会修改关卡背景。
     setbkcolor(RGB(15, 22, 38));
     cleardevice();
@@ -199,12 +271,6 @@ void Menu::render() const {
         if (page == Page::Home && i == 1 && !hasSession) text(ButtonX + 205, y + 15, L"暂无无尽进度", 14, RGB(89, 104, 122));
     }
 
-    if (page == Page::Shop) {
-        text(64, 195, L"账户金币：" + std::to_wstring(account.coins), 22, RGB(255, 220, 120));
-        text(64, 440, shopMessage, 19, RGB(255, 220, 120));
-        drawWhaleGirl(650, 360, 3, 1, settings.playerPalette, 0, 0, false, 0, 0);
-        return;
-    }
     // 绘制步骤三：右侧说明当前关卡主题或玩法，不把选关入口放回主页面。
     fill(492, 188, 900, 544, RGB(21, 32, 49));
     // 十五关各有独立关名；主题仍按五关一轮循环，BOSS 关固定在第 5、10、15 关。

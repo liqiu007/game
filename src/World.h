@@ -150,6 +150,8 @@ public:
     std::size_t checkpointIndex = 0;
     bool won = false;
     bool dead = false;
+    // 测试用无敌：跳过伤害、死亡和封禁结算，但仍允许手动强制死亡。
+    bool invincible = false;
     bool banPending = false;
     DeathBurst deathBurst;
     std::wstring deathReason;
@@ -158,6 +160,11 @@ public:
     float elapsed = 0;
     int chapter = 0;
     bool endless = false;
+    // 养成后的实际属性值：基础 10，每次投入增加 0.618；速度与跳跃分别独立成长。
+    float speedStat = 10.0f;
+    float jumpStat = 10.0f;
+    // 将账户中的升级次数换算为实际属性；关卡加载、重生与加点后调用。
+    void setGrowth(int speedUpgrades, int jumpUpgrades);
     int facing = 1, bossHealth = 12;
     float shootCooldown = 0, bossTimer = 0;
     std::vector<Projectile> projectiles;
@@ -169,7 +176,17 @@ public:
     // 只有死亡且有体力时才执行付费重生；初始化和换关走独立复位入口。
     bool respawn();
     bool canRespawn() const { return dead && (endless || stamina > 0); }
-    void die(const wchar_t* reason);
+    // force=true 用于玩家主动结束挑战，无视无敌测试开关。
+    // 手榴弹运行状态：位置/速度属于世界坐标，爆炸计时只用于表现层扩散光圈。
+    // 半径按角色视觉身高约 54px 的 4/3 直径换算，约等于 36px。
+    static constexpr float GrenadeRadius = 36.0f;
+    bool grenadeActive = false;
+    float grenadeX = 0, grenadeY = 0, grenadeVX = 0, grenadeVY = 0;
+    float explosionTimer = 0, explosionX = 0, explosionY = 0;
+    void launchGrenade(float x, float y, float vx, float vy);
+    void updateGrenade(float dt);
+    void detonateGrenade(float x, float y);
+    void die(const wchar_t* reason, bool force = false);
     void restart();
     void load(int index, bool endlessMode = false);
     void extendEndless();

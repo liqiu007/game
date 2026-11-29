@@ -112,8 +112,23 @@ bool Account::loginInDirectories(const std::wstring& name, const std::vector<std
         std::ifstream input(newestFile);
         int version = 0;
         if (!(input >> version >> candidate.coins >> candidate.owned >> candidate.unlocked) ||
-            (version != 2 && version != 3) || candidate.coins < 0 || candidate.owned < 0 || candidate.owned > 3 ||
+            (version != 2 && version != 3 && version != 4 && version != 5) || candidate.coins < 0 || candidate.owned < 0 || candidate.owned > 3 ||
             candidate.unlocked < 1 || candidate.unlocked > (version == 2 ? 5 : SlotCount)) return false;
+        // 版本 4 在原有账户字段之后追加养成数据；旧版本按全零养成进度兼容读取。
+        if (version >= 4) {
+            if (!(input >> candidate.riceMask >> candidate.attributePoints >>
+                candidate.speedUpgrades >> candidate.jumpUpgrades)) return false;
+            const int maxMask = (1 << SlotCount) - 1;
+            if (candidate.riceMask < 0 || candidate.riceMask > maxMask ||
+                candidate.attributePoints < 0 || candidate.speedUpgrades < 0 || candidate.jumpUpgrades < 0)
+                return false;
+            int earned = 0;
+            for (int bit = 0; bit < SlotCount; ++bit) earned += (candidate.riceMask >> bit) & 1;
+            // 当前版本只有白饭一种点数来源，因此已分配点数 + 剩余点数必须等于已领取白饭数。
+            if (candidate.attributePoints + candidate.speedUpgrades + candidate.jumpUpgrades != earned) return false;
+        }
+        // 版本 5 在养成字段后追加商店手榴弹数量；版本 4 存档没有该字段，按 0 枚兼容。
+        if (version >= 5 && (!(input >> candidate.grenades) || candidate.grenades < 0)) return false;
         for (int i = 0; i < (version == 2 ? 5 : SlotCount); ++i)
             if (!(input >> candidate.bestStars[i] >> candidate.bestScores[i]) ||
                 candidate.bestStars[i] < 0 || candidate.bestStars[i] > 3 || candidate.bestScores[i] < 0) return false;
@@ -128,7 +143,7 @@ bool Account::loginInDirectories(const std::wstring& name, const std::vector<std
     candidate.path = chosen / (key + L".txt");
     candidate.fallbackDirectory = directories.size() > 1 && chosen != directories.front();
     candidate.ready = true;
-    // 第三步：新档立即建立文件；旧档写入选中目录即完成迁移，并把版本 2 统一升级为版本 3。
+    // 第三步：新档立即建立文件；旧档写入选中目录即完成迁移，并把旧版本统一升级为版本 5。
     if (!candidate.save(candidate.coins, candidate.owned)) return false;
     *this = candidate;
     return true;
@@ -143,7 +158,10 @@ bool Account::save(int balance, int items) {
     auto temporary = path; temporary += L".tmp";
     {
         std::ofstream file(temporary, std::ios::trunc);
-        file << 3 << ' ' << balance << ' ' << items << ' ' << unlocked;
+        // 版本 5：在账户、养成字段之后追加商店手榴弹数量，保持旧版本可向上迁移。
+        file << 5 << ' ' << balance << ' ' << items << ' ' << unlocked << ' '
+            << riceMask << ' ' << attributePoints << ' ' << speedUpgrades << ' ' << jumpUpgrades
+            << ' ' << grenades;
         for (int i = 0; i < SlotCount; ++i) file << ' ' << bestStars[i] << ' ' << bestScores[i];
         file.flush();
         if (!file) { lastSaveFailed = true; return false; }
@@ -162,6 +180,65 @@ bool Account::buy(int item) {
     if (owned & (1 << item)) return true;
     const int price = item == 0 ? 30 : 50;
     return coins >= price && save(coins - price, owned | (1 << item));
+}
+
+bool Account::awardRice(int chapter) {
+    // 同一关的白饭只兑换一次；重复进入不会刷点。
+    if (!ready || chapter < 0 || chapter >= SlotCount) return false;
+    const int bit = 1 << chapter;
+    if (riceMask & bit) return false;
+    const Account previous = *this;
+    riceMask |= bit;
+    ++attributePoints;
+    if (save(coins, owned)) return true;
+    *this = previous;
+    return false;
+}
+
+bool Account::spendAttribute(int kind) {
+    // 0 = 移速，1 = 弹跳；先改内存再原子落盘，失败完整回滚。
+    if (!ready || kind < 0 || kind > 1 || attributePoints <= 0) return false;
+    const Account previous = *this;
+    --attributePoints;
+    if (kind == 0) ++speedUpgrades; else ++jumpUpgrades;
+    if (save(coins, owned)) return true;
+    *this = previous;
+    return false;
+}
+
+bool Account::resetUpgrades() {
+    // 死亡后归还本局投入的全部养成点：已分配点数回到剩余点，属性重新从 10 开始。
+    // 只改内存并在落盘成功后生效；没有可退点数时返回 false，避免产生无意义写盘。
+    if (!ready || speedUpgrades + jumpUpgrades <= 0) return false;
+    const Account previous = *this;
+    attributePoints += speedUpgrades + jumpUpgrades;
+    speedUpgrades = 0;
+    jumpUpgrades = 0;
+    if (save(coins, owned)) return true;
+    *this = previous;
+    return false;
+}
+
+bool Account::buyGrenade() {
+    // 商店补给：每枚固定 20 金币，购买次数不设上限；落盘失败时金币和库存一起回滚。
+    constexpr int price = 20;
+    if (!ready || coins < price) return false;
+    const Account previous = *this;
+    coins -= price;
+    ++grenades;
+    if (save(coins, owned)) return true;
+    *this = previous;
+    return false;
+}
+
+bool Account::useGrenade() {
+    // 投掷消耗：先减库存再保存；失败回滚，避免库存与磁盘状态分叉。
+    if (!ready || grenades <= 0) return false;
+    const Account previous = *this;
+    --grenades;
+    if (save(coins, owned)) return true;
+    *this = previous;
+    return false;
 }
 
 bool Account::resetCampaign() {

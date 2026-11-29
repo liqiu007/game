@@ -4,7 +4,7 @@
 
 namespace game {
 enum class Page { Home, Modes, Levels, Settings, Shop, Playing };
-enum class MenuAction { None, Start, Continue, Exit };
+enum class MenuAction { None, Start, Continue, Exit, Owned, Denied };
 struct GameSettings {
     // 设置在本次运行中生效：提示开关、三种角色配色、绘制帧率上限。
     bool showHints = true;
@@ -23,6 +23,7 @@ public:
     bool endlessMode = false;
     GameSettings settings;
     std::wstring shopMessage;
+    bool shopModal = false, confirmPurchase = false;
     // 按当前页面列出按钮，禁用没有游戏进度时的“继续游戏”。
     int itemCount() const;
     bool enabled(int index) const;
@@ -37,6 +38,7 @@ public:
     // 绘制主页面、模式页、十五关选择页和设置页，不推进世界计时。
     void render() const;
 private:
+    void renderShop() const;
     int hit(int x, int y) const;
 };
 }

@@ -18,6 +18,7 @@
 #pragma warning(pop)
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <string>
 #include <thread>
 #include <iostream>
@@ -38,6 +39,16 @@ void label(int x, int y, const std::wstring& text, int size, COLORREF color) {
 }
 // 只读取按键当前是否按住；单次触发由主循环比较上一帧状态实现。
 bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+// 把账户里累计的升级次数同步到物理属性；加载关卡和加点后都走这里。
+void applyGrowth(World& world) {
+    world.setGrowth(account.speedUpgrades, account.jumpUpgrades);
+}
+// HUD 右下角的测试无敌按钮；逻辑坐标与鼠标映射使用同一套 960×640 画布。
+const Rect kInvincibleButton{744, 590, 184, 32};
+constexpr float kGrenadeThrowSpeed = 720.0f;
+constexpr float kDefaultGrenadeAngle = 0.5235988f; // 30°
+
+
 }
 
 int Game::run(Preview preview, bool debugSix) {
@@ -107,6 +118,25 @@ int Game::run(Preview preview, bool debugSix) {
         menu.page = preview == Preview::Home ? Page::Home :
             (preview == Preview::Levels ? Page::Levels : (preview == Preview::Modes ? Page::Modes :
             ((preview == Preview::Settings || preview == Preview::Window) ? Page::Settings : Page::Playing)));
+    }
+    // 手榴弹预览不读写真实存档：商店给两份存货与 60 金币，投掷预览固定手持/瞄准。
+    if (preview == Preview::GrenadeShop) {
+        account.ready = true;
+        account.nickname = L"预览";
+        account.coins = 60;
+        account.grenades = 2;
+        menu.page = Page::Shop; menu.selected = 2;
+    }
+    if (preview == Preview::GrenadeAim) {
+        account.ready = true;
+        account.nickname = L"预览";
+        account.grenades = 1;
+        grenadeHeld = true;
+        mouseAimArmed = false;
+        grenadeAimAngle = kDefaultGrenadeAngle;
+        // 站在第二块平台上，30° 轨迹正好落到下一块平台，便于检查虚线与落点。
+        world.player.body = {360, 462, 24, 28};
+        world.player.grounded = true;
     }
     // 选关预览在内存档案里填入示例星数，用于核对卡片上的“历史最高星”徽标，不写入任何存档。
     if (preview == Preview::Levels) {
@@ -206,6 +236,8 @@ int Game::run(Preview preview, bool debugSix) {
     Sound sound;
     bool pendingJump = false;
     bool running = true;
+    // 同一次死亡只退款一次；复活后清零，准备下一次死亡结算。
+    bool deathGrowthReset = false;
     int frames = 0;
     while (running && IsWindow(window)) {
         const bool wasDead = world.dead;
@@ -214,11 +246,23 @@ int Game::run(Preview preview, bool debugSix) {
         const double frameTime = std::min(std::chrono::duration<double>(now - previous).count(), 0.1);
         previous = now;
         const bool focused = GetForegroundWindow() == window;
+        // 无敌状态属于本次运行，不写入存档；每帧同步给规则层，换关后也保持。
+        world.invincible = invincible;
+        // 死亡退款：把已投入的移速/弹跳点数退回剩余点，属性条立即回到基础 10。
+        if (!world.dead) deathGrowthReset = false;
+        else if (!deathGrowthReset && account.ready && !smokeTest && !debugSix) {
+            if (account.speedUpgrades + account.jumpUpgrades > 0) {
+                if (account.resetUpgrades()) { applyGrowth(world); deathGrowthReset = true; }
+            } else {
+                deathGrowthReset = true;
+            }
+        }
         bool keys[256]{};
-        for (int key : {VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_SHIFT, VK_F11, 65, 68, 74, 80, 82, 83, 87})
-            keys[key] = focused && !smokeTest && down(key);
+        const int trackedKeys[]{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_F11,
+            '1', '2', '3', 65, 68, 73, 74, 75, 80, 82, 83, 87};
+        for (int key : trackedKeys) keys[key] = focused && !smokeTest && down(key);
         const auto pressed = [&](int key) { return keys[key] && !previousKeys[key]; };
-        const Input controls = mapControls(keys, previousKeys);
+        Input controls = mapControls(keys, previousKeys);
         // F11 可在任何页面切换显示模式，不重置世界进度。
         if (pressed(VK_F11)) menu.settings.windowSize = menu.settings.windowSize == 3 ? 0 : 3;
         // 第四步：收集鼠标移动和点击，菜单按钮和死亡按钮根据当前页面分别处理。
@@ -230,6 +274,8 @@ int Game::run(Preview preview, bool debugSix) {
             if (message.message == WM_MOUSEMOVE || message.message == WM_LBUTTONDOWN) {
                 int x = -1, y = -1;
                 if (!viewport.mapPoint(message.x, message.y, x, y)) continue;
+                mouseX = x; mouseY = y;
+                if (message.message == WM_MOUSEMOVE && grenadeHeld) mouseAimArmed = true;
                 if (message.message == WM_MOUSEMOVE && menu.page != Page::Playing) menu.hover(x, y);
                 if (message.message == WM_LBUTTONDOWN) { clicked = true; clickX = x; clickY = y; }
             }
@@ -239,16 +285,23 @@ int Game::run(Preview preview, bool debugSix) {
             MenuAction action = MenuAction::None;
             if (pressed(VK_ESCAPE) || pressed('A')) menu.back();
             else {
-                if (pressed('W') || pressed(VK_UP)) menu.move(-1);
-                if (pressed('S') || pressed(VK_DOWN)) menu.move(1);
+                if ((menu.page == Page::Shop && pressed(VK_LEFT)) || (!menu.shopModal && (pressed('W') || pressed(VK_UP)))) menu.move(-1);
+                if ((menu.page == Page::Shop && pressed(VK_RIGHT)) || (!menu.shopModal && (pressed('S') || pressed(VK_DOWN)))) menu.move(1);
                 if (clicked) action = menu.click(clickX, clickY);
                 else if (pressed(VK_RETURN) || pressed('D')) action = menu.activate();
             }
+            if (action == MenuAction::Owned) sound.play(false);
+            if (action == MenuAction::Denied) sound.play(true);
             if (action == MenuAction::Start) {
                 if (world.endless) endlessSession = world;
                 world.load(menu.chosenLevel, menu.endlessMode);
+                applyGrowth(world);
             }
-            if (action == MenuAction::Continue && !world.endless && endlessSession) world = *endlessSession;
+            if (action == MenuAction::Continue && !world.endless && endlessSession) {
+                world = *endlessSession;
+                // 无尽快照可能来自成长前的开局；继续时按当前账户重新应用倍率。
+                applyGrowth(world);
+            }
             if (action == MenuAction::Start || action == MenuAction::Continue) paused = false;
             if (action == MenuAction::Exit) running = false;
             accumulator = 0;
@@ -260,12 +313,57 @@ int Game::run(Preview preview, bool debugSix) {
             pendingJump = false;
         } else {
             // 第七步：处理暂停和死亡操作，重生与重开共用按钮/快捷键动作。
+            // 无敌按钮优先吃掉点击，避免同一次点击又落到死亡/胜利按钮上。
+            if (clicked && !paused && !world.dead && !world.won &&
+                clickX >= kInvincibleButton.x && clickX <= kInvincibleButton.right() &&
+                clickY >= kInvincibleButton.y && clickY <= kInvincibleButton.bottom()) {
+                invincible = !invincible;
+                world.invincible = invincible;
+                clicked = false;
+            }
+            if (pressed('I') && !paused) {
+                invincible = !invincible;
+                world.invincible = invincible;
+            }
+            // 3 取出手榴弹/收回；手持期间鼠标移动直接更新预瞄，左键立即投出。
+            if (pressed('3') && !paused && !world.dead && !world.won) {
+                if (grenadeHeld) grenadeHeld = false;
+                else if (account.grenades > 0) {
+                    grenadeHeld = true;
+                    grenadeAimAngle = kDefaultGrenadeAngle;
+                }
+                mouseAimArmed = false;
+            }
+            const float facing = world.facing < 0 ? -1.0f : 1.0f;
+            const float handX = world.player.body.x + (facing > 0 ? world.player.body.w - 1 : 1);
+            const float handY = world.player.body.y + 9;
+            if (grenadeHeld) {
+                // 人物正前方为 0°，向上为 +90°，向下为 -90°；鼠标在背后时夹在正上方/正下方。
+                if (mouseAimArmed) {
+                    const float forward = std::max(1.0f,
+                        (static_cast<float>(mouseX) - (handX - world.cameraX())) * facing);
+                    const float upward = handY - static_cast<float>(mouseY);
+                    grenadeAimAngle = std::clamp(std::atan2(upward, forward),
+                        -3.1415926f * 0.5f, 3.1415926f * 0.5f);
+                }
+                if (clicked && !paused && !world.dead && !world.won) {
+                    if (account.useGrenade()) {
+                        world.launchGrenade(handX, handY,
+                            std::cos(grenadeAimAngle) * kGrenadeThrowSpeed * facing,
+                            -std::sin(grenadeAimAngle) * kGrenadeThrowSpeed);
+                        grenadeHeld = account.grenades > 0;
+                    }
+                    mouseAimArmed = false;
+                    clicked = false;
+                }
+                controls.shoot = false;
+            }
             DeathAction action = world.dead && world.deathBurst.age >= 0.55f && clicked ? deathScreenClick(clickX, clickY, world.canRespawn()) : DeathAction::None;
             if (pressed('P') && !world.dead && !world.won) { paused = !paused; pendingJump = false; }
             if (pressed('R')) {
                 if (world.won || keys[VK_SHIFT]) action = DeathAction::Restart;
                 else if (world.canRespawn()) action = DeathAction::Respawn;
-                else world.die(L"你选择了结束本次挑战");
+                else world.die(L"你选择了结束本次挑战", true);
             }
             if (world.canRespawn() && pressed(VK_RETURN)) action = DeathAction::Respawn;
             // 通关按钮与快捷键共用动作；页面切换时清除缓存输入与累计时间。
@@ -279,7 +377,7 @@ int Game::run(Preview preview, bool debugSix) {
                 if (!smokeTest && !debugSix && !progressSaved)
                     progressSaved = account.complete(world.chapter, evaluateStars(world).count, world.scoring.total());
                 const bool advance = world.chapter < 14 && world.chapter + 1 < account.unlocked;
-                if (advance) { world.load(world.chapter + 1); menu.chosenLevel = world.chapter; }
+                if (advance) { world.load(world.chapter + 1); applyGrowth(world); menu.chosenLevel = world.chapter; }
                 else if (world.chapter == 14) menu.home();
                 accumulator = 0; pendingJump = false;
             }
@@ -292,18 +390,32 @@ int Game::run(Preview preview, bool debugSix) {
             }
             // 第八步：以 120 Hz 固定步长更新，设置中的帧率只影响绘图，不影响运动速度。
             if (controls.jump && !paused && !world.dead && action == DeathAction::None) pendingJump = true;
+            // 数字键分配属性点：只在游戏进行中、无死亡结算时响应，写盘成功后再刷新物理倍率。
+            if (!paused && !world.dead && !world.won && menu.page == Page::Playing) {
+                if (pressed('1') && account.spendAttribute(0)) applyGrowth(world);
+                if (pressed('2') && account.spendAttribute(1)) applyGrowth(world);
+            }
             if (focused && !smokeTest && !paused && !world.dead && menu.page == Page::Playing) {
                 accumulator += frameTime;
                 while (accumulator >= FixedStep) {
                     const auto jumpSerial = world.player.jumpSerial;
                     const int coinsBefore = world.scoring.coinsCollected();
+                    const int riceBefore = static_cast<int>(std::count_if(world.level.feathers.begin(), world.level.feathers.end(),
+                        [](const auto& f) { return f.collected; }));
                     world.update({controls.left, controls.right, pendingJump, controls.shoot, controls.fastFall, controls.jumpHeld}, FixedStep);
                     pendingCoins += world.scoring.coinsCollected() - coinsBefore;
+                    // 新拾取白饭只兑换一次；账户层用关卡位图防止重复刷点。
+                    if (!smokeTest && !debugSix && account.ready && !world.endless) {
+                        const int riceAfter = static_cast<int>(std::count_if(world.level.feathers.begin(), world.level.feathers.end(),
+                            [](const auto& f) { return f.collected; }));
+                        if (riceAfter > riceBefore) account.awardRice(world.chapter);
+                    }
                     if (!world.dead && world.player.jumpSerial != jumpSerial) sound.play(false);
                     pendingJump = false;
                     accumulator -= FixedStep;
                 }
             } else { accumulator = 0; pendingJump = false; }
+
         }
         if (world.banPending) {
             // 无尽模式被 Claude 封禁只结束本局，不删除闯关进度；闯关模式仍清空存档进度。
@@ -411,6 +523,8 @@ int Game::run(Preview preview, bool debugSix) {
             case Preview::Exhausted: path = L"exhausted-smoke-test.png"; break;
             case Preview::Victory: path = L"victory-smoke-test.png"; break;
             case Preview::VictoryFull: path = L"victory-full-smoke-test.png"; break;
+            case Preview::GrenadeShop: path = L"grenade-shop-smoke-test.png"; break;
+            case Preview::GrenadeAim: path = L"grenade-aim-smoke-test.png"; break;
             default: break;
             }
             saveimage(path);
@@ -479,6 +593,61 @@ void Game::render() const {
     drawCombatScene(world);
     // 绘制步骤七：鲸鱼娘随奔跑、起跳和落地播放动作，HUD 显示本关探索奖励。
     if (!world.dead && (world.hurtCooldown <= 0 || static_cast<int>(world.hurtCooldown * 12) % 2 == 0)) drawPlayer(world, menu.settings.playerPalette);
+    // 手榴弹：飞行弹体、爆炸光圈、手持图标和投掷预览都画在角色之后、HUD 之前。
+    if (world.grenadeActive)
+        drawGrenadeIcon(static_cast<int>(world.grenadeX - camera), static_cast<int>(world.grenadeY), 5);
+    if (world.explosionTimer > 0) {
+        const float progress = 1.0f - world.explosionTimer / 0.45f;
+        const int radius = static_cast<int>(World::GrenadeRadius * (0.55f + 0.45f * progress));
+        setlinecolor(progress < 0.4f ? RGB(255, 240, 170) : RGB(255, 145, 64));
+        setlinestyle(PS_SOLID, 3);
+        circle(static_cast<int>(world.explosionX - camera), static_cast<int>(world.explosionY), radius);
+        setlinecolor(RGB(255, 92, 48));
+        circle(static_cast<int>(world.explosionX - camera), static_cast<int>(world.explosionY), std::max(2, radius - 5));
+        setlinestyle(PS_SOLID, 1);
+    }
+    const float handFacing = world.facing < 0 ? -1.0f : 1.0f;
+    const float handWorldX = world.player.body.x + (handFacing > 0 ? world.player.body.w - 1 : 1);
+    const float handWorldY = world.player.body.y + 9;
+    const int handScreenX = static_cast<int>(handWorldX - camera);
+    const int handScreenY = static_cast<int>(handWorldY);
+    if (grenadeHeld && !world.dead && !world.won && !paused)
+        drawGrenadeIcon(handScreenX, handScreenY, 6);
+    // 投掷预览：虚线采样 + 落点圆圈；鼠标移动时实时更新角度。
+    if (grenadeHeld && !world.dead && !world.won && !paused) {
+        const float angle = grenadeAimAngle;
+        float px = handWorldX, py = handWorldY;
+        float vx = std::cos(angle) * kGrenadeThrowSpeed * handFacing;
+        float vy = -std::sin(angle) * kGrenadeThrowSpeed;
+        constexpr float previewStep = 1.0f / 120.0f;
+        std::vector<POINT> path;
+        for (int i = 0; i < 420; ++i) {
+            vy += 1550.0f * previewStep;
+            px += vx * previewStep;
+            py += vy * previewStep;
+            if (py > ScreenHeight + 80 || px < -100 || px > world.level.width + 100) break;
+            bool hit = false;
+            for (std::size_t p = 0; p < world.level.platforms.size(); ++p) {
+                const Rect& tile = world.level.platforms[p];
+                if (world.platformSolid(p) && px >= tile.x && px <= tile.right() && py >= tile.y && py <= tile.bottom()) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (i % 4 == 0) path.push_back({static_cast<LONG>(px - camera), static_cast<LONG>(py)});
+            if (hit) break;
+        }
+        setlinecolor(RGB(190, 235, 255));
+        setlinestyle(PS_SOLID, 1);
+        for (std::size_t i = 0; i + 2 < path.size(); i += 4)
+            line(path[i].x, path[i].y, path[i + 2].x, path[i + 2].y);
+        if (!path.empty()) {
+            setlinecolor(RGB(255, 236, 150));
+            circle(path.back().x, path.back().y, 5);
+            line(path.back().x - 8, path.back().y, path.back().x + 8, path.back().y);
+            line(path.back().x, path.back().y - 8, path.back().x, path.back().y + 8);
+        }
+    }
     label(440, 52, (world.endless ? L"无限重生" : L"体力 " + std::to_wstring(world.stamina) + L" / 10"), 18, world.stamina <= 2 ? RGB(255, 128, 116) : RGB(127, 225, 170));
     label(540, 22, L"血量 " + std::to_wstring(world.health) + L" / " + std::to_wstring(World::MaxHealth), 18, world.health <= 2 ? RGB(255,100,100) : RGB(127,225,170));
     label(440, 80, L"金币 " + std::to_wstring(world.scoring.coinsCollected()), 18, RGB(255, 218, 92));
@@ -495,6 +664,20 @@ void Game::render() const {
     if (!world.endless) {
         const int feathers = static_cast<int>(std::count_if(world.level.feathers.begin(), world.level.feathers.end(), [](const auto& f) { return f.collected; }));
         label(440, 22, L"米饭 " + std::to_wstring(feathers) + L" / " + std::to_wstring(world.level.feathers.size()), 18, RGB(255, 230, 133));
+    }
+    // 养成 HUD：剩余点数与两个分配快捷键；属性条本身画在角色头顶。
+    label(650, 540, L"属性点 " + std::to_wstring(account.attributePoints) + L"    [1] 移速  [2] 弹跳",
+        18, RGB(150, 220, 255));
+    label(650, 562, L"手雷 " + std::to_wstring(account.grenades) + L"    3 手持/收回",
+        16, RGB(206, 224, 240));
+    // 测试无敌按钮：右下角常驻，鼠标点击或 I 键切换；只在正常游玩时显示。
+    if (!world.dead && !world.won && !paused) {
+        box(kInvincibleButton, invincible ? RGB(34, 108, 82) : RGB(38, 51, 72));
+        setlinecolor(invincible ? RGB(105, 235, 173) : RGB(91, 116, 150));
+        rectangle(static_cast<int>(kInvincibleButton.x), static_cast<int>(kInvincibleButton.y),
+            static_cast<int>(kInvincibleButton.right()) - 1, static_cast<int>(kInvincibleButton.bottom()) - 1);
+        label(760, 596, invincible ? L"无敌：开  (I)" : L"无敌：关  (I)", 17,
+            invincible ? RGB(205, 255, 226) : RGB(196, 213, 231));
     }
     if (menu.settings.showHints)
         label(32, 590, world.endless ? L"W 短按小跳 / 长按高跳；S 快落，J 射击。" :

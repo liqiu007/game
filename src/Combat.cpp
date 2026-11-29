@@ -137,7 +137,11 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             if (shot.life <= 0) continue;
         }
         if (shot.hostile && overlaps(shot.body, w.player.body)) { shot.life = 0;
-            if (shot.kind == ShotKind::Ban) { w.banPending = true; w.die(L"你被 Claude 封禁了"); return false; }
+            // 测试无敌会直接吃掉封禁弹幕，不进入封禁结算。
+            if (shot.kind == ShotKind::Ban) {
+                if (!w.invincible) { w.banPending = true; w.die(L"你被 Claude 封禁了"); return false; }
+                continue;
+            }
             // 只有 GPT 的字符串弹幕会眩晕：命中不扣血，只封锁操作 2 秒；其余敌弹照常造成伤害。
             // 已经被眩晕时不再延长，避免每秒一发的弹幕把角色永久锁死。
             if (!shot.text.empty()) {
