@@ -13,6 +13,37 @@
 namespace game {
 namespace {
 void require(bool result, const char* message) { if (!result) throw std::runtime_error(message); }
+// 从最终地图逐个平台复核，避免只测试裁剪函数自身。
+void checkPlatformLimits(const Level& level) {
+    const auto groups = SpikeActivity::tutorial(level.spikes);
+    auto surfaces = level.platforms;
+    for (const auto& sky : level.skyPlatforms) surfaces.push_back(sky.body);
+    for (std::size_t i = 0; i < surfaces.size(); ++i) {
+        const Rect p = surfaces[i];
+        auto near = [&](const Rect& r) {
+            return r.right() > p.x && r.x < p.right() && r.bottom() >= p.y - 300 && r.y <= p.bottom() + 4;
+        };
+        int total = 0;
+        for (const auto& group : groups.traps) {
+            bool present = false;
+            for (auto index : group.indices) {
+                present |= near(level.spikes[index]);
+                for (const auto& trap : level.overheadTraps)
+                    if (trap.style == TrapStyle::Crusher && trap.linkedSpike == index) present |= near(trap.body);
+            }
+            total += present;
+        }
+        for (const auto& trap : level.overheadTraps)
+            if (trap.style == TrapStyle::Ceiling) total += near(trap.body);
+        for (const auto& saw : level.saws)
+            total += near({saw.originX - saw.range, saw.body.y, saw.body.w + 2 * saw.range, saw.body.h});
+        auto count = [&](const auto& items) { for (const auto& item : items) total += near(item.body); };
+        count(level.lasers); count(level.cannons); count(level.fists); count(level.fallingSpikes);
+        const bool fragile = std::any_of(level.fragile.begin(), level.fragile.end(),
+            [&](const FragilePlatform& bridge) { return bridge.index == i; });
+        require(total <= (fragile ? 0 : 2), "Platform hazard budget exceeded");
+    }
+}
 void steps(World& w, int count, Input input = {}) { for (int i = 0; i < count; ++i) w.update(input, FixedStep); }
 void baitNearby(World& w) {
     // 用真实移动靠近至最小随机触发半径内，不修改陷阱参数或生命状态。
@@ -81,6 +112,18 @@ bool travelTo(World& world, float target) {
 }
 }
 void runExtendedTests() {
+    // 两束主题激光占满第一块平台，整组夹击随地刺移除；第二组分数和引用正确前移。
+    Level crowded{};
+    crowded.platforms = {{0,100,100,20},{160,100,100,20}};
+    crowded.spikes = {{20,80,20,20},{40,80,20,20},{180,80,20,20}};
+    crowded.spikeScores = {10,20,30};
+    crowded.overheadTraps = {{{20,40,20,20},TrapStyle::Crusher,0},{{180,40,20,20},TrapStyle::Crusher,2}};
+    crowded.lasers = {{{10,30,8,70}},{{70,30,8,70}}};
+    crowded.limitPlatformHazards(3);
+    require(crowded.lasers.size() == 2 && crowded.spikes.size() == 1 &&
+        crowded.spikeScores == std::vector<int>{30} && crowded.overheadTraps.size() == 1 &&
+        crowded.overheadTraps.front().linkedSpike == 0, "Crusher pruning split a group or broke indices");
+    checkPlatformLimits(crowded);
     // 三种武器命中效果独立于普通弹丸，并严格限制 Claude 与 GPT 的出现关卡。
     for (int level = 0; level < 6; ++level) {
         World early; early.load(level);
@@ -358,6 +401,7 @@ void runExtendedTests() {
         deep.player.body.x = deep.level.width - 600;
         deep.extendEndless();
     }
+    checkPlatformLimits(deep.level);
     bool avatars[3]{false, false, false};
     for (const auto& deepEnemy : deep.level.enemies)
         if (deepEnemy.avatar >= 0 && deepEnemy.avatar < 3) avatars[deepEnemy.avatar] = true;
@@ -367,7 +411,11 @@ void runExtendedTests() {
     require(deep.level.theme != 5, "Endless must vary background theme with depth");
     // 落刺会在玩家走到正下方时预警落下，一滴血会被直接清空。
     World drop; drop.load(0, true);
-    drop.player.body.x = drop.level.width - 400; drop.extendEndless();
+    // 最早的落刺候选位于断桥，继续生成到下一个实体平台上的落刺。
+    for (int i = 0; i < 5 && drop.level.fallingSpikes.empty(); ++i) {
+        drop.player.body.x = drop.level.width - 400;
+        drop.extendEndless();
+    }
     require(!drop.level.fallingSpikes.empty(), "Endless must contain falling spikes");
     const auto dropSpike = drop.level.fallingSpikes.front();
     drop.player.body = {dropSpike.body.x, dropSpike.homeY + 200 - 28, 24, 28};
@@ -403,6 +451,7 @@ void runExtendedTests() {
                 // 机关表漏写 enemies.push_back 时曾经出现过整关只有机关没有敌人的情况。
                 for (int i = 0; i < 15; ++i) {
                     World armed; armed.load(i);
+                    checkPlatformLimits(armed.level);
                     if (armed.level.enemies.size() < 6)
                         throw std::runtime_error(("Chapter " + std::to_string(i + 1) + " must spawn at least six enemies").c_str());
                     for (const auto& armedEnemy : armed.level.enemies)

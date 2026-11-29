@@ -251,3 +251,5 @@ build\ 目录（不提交到仓库）存放发布辅助脚本：
   msbuild game.sln /m /p:Configuration=Release /p:Platform=x64
   bin\x64\Release\game.exe --self-test
 然后按 AGENTS.md 提交并推送。
+
+LevelDesign.cpp 中的 Level::limitPlatformHazards 在闯关地图完成摆放后、无尽新段拼接前分配名额。每块平台最多两组，断桥零组；优先分配第 4/9/14 关激光、第 6 关炮台和第 7 关拳头。地刺沿用 SpikeActivity 分组，夹击上排同组处理，同步修正计分表与联动下标。裁剪不使用随机数。

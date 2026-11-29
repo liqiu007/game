@@ -127,6 +127,8 @@ struct Level {
     static Level tutorial();
     // 闯关模式按编号创建十五关、循环五种主题；无尽模式在前方继续生成可跳跃的平台。
     static Level campaign(int index);
+    // 地形生成完成后统一分配平台的两个机关名额；无尽段使用 -1。
+    void limitPlatformHazards(int stage);
 };
 
 // 规则层不直接调用 EasyX，便于在不创建窗口的情况下验证物理与通关。

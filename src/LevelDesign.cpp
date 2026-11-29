@@ -307,6 +307,87 @@ void addCampaignHazards(Level& level, int stage) {
     }
 }
 }
+// 在生成阶段一次性分配名额。跨平台的机关必须在所有关联平台上都有空位。
+void Level::limitPlatformHazards(int stage) {
+    std::vector<Rect> surfaces = platforms;
+    for (const auto& sky : skyPlatforms) surfaces.push_back(sky.body);
+    std::vector<int> remaining(surfaces.size(), 2);
+    for (const auto& bridge : fragile) remaining.at(bridge.index) = 0;
+
+    auto reserve = [&](const Rect& footprint) {
+        std::vector<std::size_t> owners;
+        for (std::size_t i = 0; i < surfaces.size(); ++i) {
+            const auto& p = surfaces[i];
+            // 覆盖悬在上方的危险区，以及紧贴平台底面悬挂的机关。
+            if (footprint.right() <= p.x || footprint.x >= p.right() ||
+                footprint.bottom() < p.y - 300 || footprint.y > p.bottom() + 4) continue;
+            if (remaining[i] == 0) return false;
+            owners.push_back(i);
+        }
+        for (auto i : owners) --remaining[i];
+        return true;
+    };
+    auto trim = [&](auto& hazards) {
+        hazards.erase(std::remove_if(hazards.begin(), hazards.end(),
+            [&](const auto& hazard) { return !reserve(hazard.body); }), hazards.end());
+    };
+
+    // 标志性机制先取名额；同类机关保持原有摆放顺序。
+    const bool laserStage = stage == 3 || stage == 8 || stage == 13;
+    if (laserStage) trim(lasers);
+    if (stage == 5) trim(cannons);
+    if (stage == 6) trim(fists);
+
+    // 沿用实战中的相邻地刺分组，把所有联动上排纳入同一个包围范围。
+    const auto groups = SpikeActivity::tutorial(spikes);
+    std::vector<bool> keep(spikes.size());
+    for (const auto& group : groups.traps) {
+        Rect bounds = spikes[group.indices.front()];
+        auto include = [&](const Rect& r) {
+            const float right = std::max(bounds.right(), r.right());
+            const float bottom = std::max(bounds.bottom(), r.bottom());
+            bounds.x = std::min(bounds.x, r.x);
+            bounds.y = std::min(bounds.y, r.y);
+            bounds.w = right - bounds.x;
+            bounds.h = bottom - bounds.y;
+        };
+        for (auto index : group.indices) include(spikes[index]);
+        for (const auto& upper : overheadTraps)
+            if (upper.style == TrapStyle::Crusher &&
+                std::find(group.indices.begin(), group.indices.end(), upper.linkedSpike) != group.indices.end())
+                include(upper.body);
+        const bool accepted = reserve(bounds);
+        for (auto index : group.indices) keep[index] = accepted;
+    }
+
+    // 同步压紧分数表，修正上排引用；夹击被裁时上下两排一并消失。
+    std::vector<std::size_t> remap(spikes.size());
+    std::size_t count = 0, scored = 0;
+    for (std::size_t i = 0; i < spikes.size(); ++i) {
+        if (!keep[i]) continue;
+        remap[i] = count;
+        spikes[count] = spikes[i];
+        if (i < spikeScores.size()) spikeScores[scored++] = spikeScores[i];
+        ++count;
+    }
+    spikes.resize(count);
+    spikeScores.resize(scored);
+    if (!laserStage) trim(lasers);
+    if (stage != 5) trim(cannons);
+    if (stage != 6) trim(fists);
+    trim(fallingSpikes);
+    // 锯轮按整个水平运动范围占位。
+    saws.erase(std::remove_if(saws.begin(), saws.end(), [&](const Saw& saw) {
+        return !reserve({saw.originX - saw.range, saw.body.y, saw.body.w + 2 * saw.range, saw.body.h});
+    }), saws.end());
+    overheadTraps.erase(std::remove_if(overheadTraps.begin(), overheadTraps.end(), [&](const OverheadTrap& trap) {
+        if (trap.style == TrapStyle::Ceiling) return !reserve(trap.body);
+        return trap.linkedSpike >= keep.size() || !keep[trap.linkedSpike];
+    }), overheadTraps.end());
+    for (auto& trap : overheadTraps)
+        if (trap.style == TrapStyle::Crusher) trap.linkedSpike = remap[trap.linkedSpike];
+}
+
 Level Level::campaign(int index) {
     // 第一步：复用基础跳跃间距，按关卡加入不同机制，避免随机生成不可达路线。
     const int stage = std::clamp(index, 0, 14);
@@ -421,6 +502,7 @@ Level Level::campaign(int index) {
     }
     // 断桥终检：门、旗帜、怪物与机关都不能落在会坍塌的平台上；
     // 这一步也保证最后一个平台（承载终点门）永远保持实体。
+    result.limitPlatformHazards(stage);
     sanitizeFragile(result);
     // 终焉关：Claude 站在终点门右侧、与 BOSS 一起守关，站着不动但持续甩出封禁图片。
     if (stage == 14) {
@@ -477,33 +559,54 @@ void World::extendEndless() {
         level.platforms.push_back({x, y, width, 24});
         level.platformScores.push_back(100);
         addRoadCoins(level, index);
+        // 只检查新段，旧段的活动计时、数组编号与已结算的分数均保留。
+        Level segment{};
+        segment.platforms.push_back(level.platforms.back());
         // 第二步：每三段设置一组伸缩尖刺，平台落脚区留出引诱机关的安全位置。
         if (index % 3 == 0) {
-            level.spikes.push_back({x + 90, y - 24, 24, 24});
-            level.spikes.push_back({x + 114, y - 24, 24, 24});
-            level.spikeScores.push_back(100); level.spikeScores.push_back(100);
+            segment.spikes.push_back({x + 90, y - 24, 24, 24});
+            segment.spikes.push_back({x + 114, y - 24, 24, 24});
+            segment.spikeScores.push_back(100); segment.spikeScores.push_back(100);
         }
         // 第三步：部分平台在正上方布置预警落刺，跑过去要迅速，长时间停留会被砸中。
-        if (index > 4 && index % 5 == 2) level.fallingSpikes.push_back({{x + 140, y - 200, 22, 28}, y - 200});
+        if (index > 4 && index % 5 == 2) segment.fallingSpikes.push_back({{x + 140, y - 200, 22, 28}, y - 200});
         // 第四步：分段组合避免每个平台同时堆叠机关；首段留作熟悉操作。
         if (index > 3 && index % 3 != 0) {
             // 用 index % 7 轮换机关类型：它与平台的“每三段一组”错开，保证七种都真的会出现。
             switch (index % 7) {
-            case 0: level.fragile.push_back({index}); break;
+            case 0:
+                level.fragile.push_back({index});
+                segment.fragile.push_back({0});
+                break;
             case 1: {
-                // 巡逻者形象按深度投放；足够深之后才追加第二名，形成上下夹击。
+                // 巡逻者形象按深度投放；深层仍进行原有第二次形象抽签，同平台仅保留一只。
                 const float left = x + 30, right = x + width - 30;
                 level.enemies.push_back({{x + 110, y - 28, 26, 28}, left, right, 65, 1, true, endlessAvatar(index)});
-                if (index >= 30) level.enemies.push_back({{x + width - 70, y - 28, 26, 28}, left, right, 65, 1, true, endlessAvatar(index)});
+                if (index >= 30) level.enemies.back().avatar = endlessAvatar(index);
                 break;
             }
-            case 2: level.lasers.push_back({{x + 135, y - 120, 10, 120}, 4.4f, 0.9f, 1.5f}); break;
-            case 3: level.saws.push_back({{x + 140, y - 100, 20, 20}, x + 140, 22, 1.4f}); break;
-            case 4: level.overheadTraps.push_back({{x + 115, y - 190, 24, 40}, TrapStyle::Ceiling}); break;
-            case 5: level.cannons.push_back({{x + width - 40, y - 24, 24, 24}, -1, 2.6f}); break;
-            default: level.fallingSpikes.push_back({{x + 70, y - 190, 22, 28}, y - 190}); break;
+            case 2: segment.lasers.push_back({{x + 135, y - 120, 10, 120}, 4.4f, 0.9f, 1.5f}); break;
+            case 3: segment.saws.push_back({{x + 140, y - 100, 20, 20}, x + 140, 22, 1.4f}); break;
+            case 4: segment.overheadTraps.push_back({{x + 115, y - 190, 24, 40}, TrapStyle::Ceiling}); break;
+            case 5: segment.cannons.push_back({{x + width - 40, y - 24, 24, 24}, -1, 2.6f}); break;
+            default: segment.fallingSpikes.push_back({{x + 70, y - 190, 22, 28}, y - 190}); break;
             }
         }
+        segment.limitPlatformHazards(-1);
+        auto append = [](auto& target, const auto& additions) {
+            target.insert(target.end(), additions.begin(), additions.end());
+        };
+        // 局部地刺编号转换成整张无尽地图上的编号。
+        for (auto& trap : segment.overheadTraps)
+            if (trap.style == TrapStyle::Crusher) trap.linkedSpike += level.spikes.size();
+        append(level.spikes, segment.spikes);
+        append(level.spikeScores, segment.spikeScores);
+        append(level.lasers, segment.lasers);
+        append(level.saws, segment.saws);
+        append(level.cannons, segment.cannons);
+        append(level.fists, segment.fists);
+        append(level.overheadTraps, segment.overheadTraps);
+        append(level.fallingSpikes, segment.fallingSpikes);
         level.width = x + width;
         // 第五步：每八段切换一次背景主题，让无尽长跑沿途风景不断变化。
         if (index >= 8) level.theme = static_cast<int>((index / 8) % 6);

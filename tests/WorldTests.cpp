@@ -287,7 +287,11 @@ int runSelfTests() {
         special.player.body = {ceiling.body.x + 6, ceiling.body.y + 20, 24, 28};
         check(hitOverheadTrap(ceiling, special) && special.dead, "Ceiling spike must kill on contact");
         special.restart();
-        const auto& crusher = special.level.overheadTraps[3];
+        // 普通倒刺现受平台名额限制，按类型寻找夹击，不依赖前面有三枚倒刺。
+        const auto upper = std::find_if(special.level.overheadTraps.begin(), special.level.overheadTraps.end(),
+            [](const OverheadTrap& trap) { return trap.style == TrapStyle::Crusher; });
+        check(upper != special.level.overheadTraps.end(), "Missing linked crusher");
+        const auto crusher = *upper;
         special.player.body = {1218, 452, 24, 28};
         step(special, 60);
         check(!special.dead && overheadBounds(crusher, special).h == 120, "Crusher must close when its floor group extends");
