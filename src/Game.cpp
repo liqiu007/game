@@ -259,7 +259,7 @@ int Game::run(Preview preview, bool debugSix) {
         }
         bool keys[256]{};
         const int trackedKeys[]{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_F11,
-            '1', '2', '3', 65, 68, 73, 74, 75, 80, 82, 83, 87};
+            '1', '2', '3', '4', 65, 68, 73, 74, 75, 80, 82, 83, 87};
         for (int key : trackedKeys) keys[key] = focused && !smokeTest && down(key);
         const auto pressed = [&](int key) { return keys[key] && !previousKeys[key]; };
         Input controls = mapControls(keys, previousKeys);
@@ -325,6 +325,7 @@ int Game::run(Preview preview, bool debugSix) {
                 invincible = !invincible;
                 world.invincible = invincible;
             }
+            if (!paused && !pressed('P') && potionPressed(keys, previousKeys)) world.tryUsePotion(account);
             // 3 取出手榴弹/收回；手持期间鼠标移动直接更新预瞄，左键立即投出。
             if (pressed('3') && !paused && !world.dead && !world.won) {
                 if (grenadeHeld) grenadeHeld = false;
@@ -610,6 +611,12 @@ void Game::render() const {
     const float handWorldX = world.player.body.x + (handFacing > 0 ? world.player.body.w - 1 : 1);
     const float handWorldY = world.player.body.y + 9;
     const int handScreenX = static_cast<int>(handWorldX - camera);
+    // 头顶青色细条按剩余游戏时间缩短。
+    if (world.player.caffeineSeconds > 0) {
+        const Rect bar{world.player.body.x - camera, world.player.body.y - 8, world.player.body.w, 4};
+        box(bar, RGB(35, 68, 78));
+        box({bar.x, bar.y, bar.w * world.player.caffeineSeconds / 6.0f, bar.h}, RGB(132, 252, 239));
+    }
     const int handScreenY = static_cast<int>(handWorldY);
     if (grenadeHeld && !world.dead && !world.won && !paused)
         drawGrenadeIcon(handScreenX, handScreenY, 6);
@@ -668,7 +675,7 @@ void Game::render() const {
     // 养成 HUD：剩余点数与两个分配快捷键；属性条本身画在角色头顶。
     label(650, 540, L"属性点 " + std::to_wstring(account.attributePoints) + L"    [1] 移速  [2] 弹跳",
         18, RGB(150, 220, 255));
-    label(650, 562, L"手雷 " + std::to_wstring(account.grenades) + L"    3 手持/收回",
+    label(650, 562, L"手雷 " + std::to_wstring(account.grenades) + L" [3]    [4] 药水 x" + std::to_wstring(account.potions),
         16, RGB(206, 224, 240));
     // 测试无敌按钮：右下角常驻，鼠标点击或 I 键切换；只在正常游玩时显示。
     if (!world.dead && !world.won && !paused) {

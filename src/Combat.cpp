@@ -144,8 +144,8 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             }
             // 只有 GPT 的字符串弹幕会眩晕：命中不扣血，只封锁操作 2 秒；其余敌弹照常造成伤害。
             // 已经被眩晕时不再延长，避免每秒一发的弹幕把角色永久锁死。
-            if (!shot.text.empty()) {
-                if (w.player.stun <= 0.0f) w.player.stun = World::GptStunSeconds;
+            if (shot.kind == ShotKind::Text) {
+                if (w.player.caffeineSeconds <= 0 && w.player.stun <= 0.0f) w.player.stun = World::GptStunSeconds;
             }
             else w.hurt(L"你被敌方子弹击中了");
             if (w.dead) return false; }

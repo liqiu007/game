@@ -16,6 +16,10 @@ public:
     int jumpUpgrades = 0;
     // 手榴弹是商店消耗品：购买数量跨死亡、跨关卡保存在账户里，每次投掷消耗 1 枚。
     int grenades = 0;
+    static constexpr int PotionPrice = 12, PotionLimit = 2;
+    int potions = 0;
+    bool buyPotion();
+    bool usePotion();
     std::array<int, 15> bestStars{}, bestScores{};
     std::wstring nickname;
     bool ready = false;

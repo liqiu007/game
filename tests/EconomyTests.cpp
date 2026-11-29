@@ -1,6 +1,8 @@
 // 金币、重生费用与伪随机回归：验证单次领取、原子扣费、耗尽限制和随机参数稳定性。
 #include "World.h"
 #include "Account.h"
+#include "Controls.h"
+#include "Combat.h"
 #include <windows.h>
 #include <fstream>
 #include "Menu.h"
@@ -32,6 +34,43 @@ void runEconomyTests() {
     expect(secondPlayer.login(L"测试乙", folder) && secondPlayer.coins == 0 && secondPlayer.unlocked == 1, "Profiles mixed");
     expect(restored.login(L"测试甲", folder) && restored.coins == 25 && restored.unlocked == 2 &&
         restored.bestStars[0] == 2 && restored.bestScores[0] == 600, "Profile reload failed");
+    // 独立昵称验证购买、持久化、实战命中和按键边沿。
+    Account medicine, loaded;
+    expect(medicine.login(L"药水测试", folder) && !medicine.buyPotion() && medicine.earn(36), "Potion wallet setup");
+    expect(medicine.buyPotion() && medicine.coins == 24 && medicine.buyPotion(), "Potion price");
+    expect(!medicine.buyPotion() && medicine.coins == 12 && medicine.potions == 2, "Potion cap");
+    expect(loaded.login(L"药水测试", folder) && loaded.potions == 2, "Potion reload");
+    bool current[256]{}, previous[256]{};
+    current['4'] = true;
+    World awake; awake.load(0, false);
+    expect(potionPressed(current, previous) && awake.tryUsePotion(loaded) && awake.player.caffeineSeconds == 6, "Potion activation");
+    previous['4'] = true;
+    expect(!potionPressed(current, previous) && !awake.tryUsePotion(loaded) && loaded.potions == 1, "Potion repeat");
+    awake.projectiles.push_back({awake.player.body,0,0,2,true,ShotKind::Text,L"NS方程"});
+    updateCombat(awake, {}, awake.player, FixedStep);
+    expect(awake.player.stun == 0, "Potion immunity");
+    Input right{}; right.right = true;
+    awake.update(right, FixedStep);
+    expect(std::abs(awake.player.vx - 287.5f) < 0.01f, "Potion speed");
+    ticks(awake, static_cast<int>(std::ceil(6.0f / FixedStep)));
+    awake.update(right, FixedStep);
+    expect(awake.player.caffeineSeconds == 0 && std::abs(awake.player.vx - 250.0f) < 0.01f, "Potion expiry");
+    awake.projectiles.push_back({awake.player.body,0,0,2,true,ShotKind::Text,L"NS方程"});
+    updateCombat(awake, {}, awake.player, FixedStep);
+    expect(awake.player.stun > 0 && !awake.tryUsePotion(loaded), "Stun blocks potion");
+    awake.restart();
+    expect(awake.tryUsePotion(loaded), "Second bottle");
+    awake.die(L"测试");
+    expect(awake.player.caffeineSeconds == 0 && loaded.potions == 0, "Potion death reset");
+    // 模拟版本 5 档案，手雷后的第一组星级与积分不能误读为药水。
+    {
+        std::ofstream old(medicine.path);
+        old << "5 12 0 1 0 0 0 0 3 2 400";
+        for (int i = 1; i < static_cast<int>(loaded.bestScores.size()); ++i) old << " 0 0";
+    }
+    expect(loaded.login(L"药水测试", folder) && loaded.potions == 0 && loaded.grenades == 3 &&
+        loaded.bestScores[0] == 400, "Legacy potion migration");
+    std::filesystem::remove(medicine.path);
     // 封禁清零后重新登录验证持久化；金币和另一个昵称均不受影响。
     expect(restored.resetCampaign(), "Campaign reset save failed");
     Account bannedReload; expect(bannedReload.login(L"测试甲", folder) && bannedReload.unlocked == 1 && bannedReload.bestStars[0] == 0 && bannedReload.bestScores[0] == 0 && bannedReload.coins == 25, "Campaign reset persistence failed");
@@ -83,14 +122,14 @@ void runEconomyTests() {
     expect(wallet.buy(0) && wallet.coins == 10 && wallet.owned == 1, "Purchase failed");
     expect(wallet.buy(0) && wallet.coins == 10, "Owned item charged twice");
     { std::ifstream file(wallet.path); int version, balance, owned; file >> version >> balance >> owned;
-      expect(version == 5 && balance == 10 && owned == 1, "Account persistence failed"); }
+      expect(version == 6 && balance == 10 && owned == 1, "Account persistence failed"); }
     // 手榴弹商店：20 金币一枚，购买/投掷都会落盘，余额不足时不扣款。
     expect(wallet.earn(10) && wallet.buyGrenade() && wallet.coins == 0 && wallet.grenades == 1,
         "Grenade purchase failed");
     expect(wallet.useGrenade() && wallet.grenades == 0, "Grenade consume failed");
     expect(!wallet.buyGrenade() && wallet.coins == 0, "Insufficient grenade purchase charged coins");
     { std::ifstream file(wallet.path); int version, balance, owned; file >> version >> balance >> owned;
-      expect(version == 5 && balance == 0 && owned == 1, "Grenade persistence failed"); }
+      expect(version == 6 && balance == 0 && owned == 1, "Grenade persistence failed"); }
     std::filesystem::remove(wallet.path);
     // 养成账目：白饭只记一次、点数可分配、速度/弹跳公式严格线性。
     Account grow; grow.ready = true;
@@ -101,14 +140,14 @@ void runEconomyTests() {
     expect(grow.awardRice(1) && grow.spendAttribute(1) && grow.jumpUpgrades == 1, "Jump point spend failed");
     { std::ifstream file(grow.path); int version, coins, owned, unlocked, mask, points, speed, jump, grenades;
       file >> version >> coins >> owned >> unlocked >> mask >> points >> speed >> jump >> grenades;
-      expect(version == 5 && mask == 3 && points == 0 && speed == 1 && jump == 1 && grenades == 0, "Growth persistence failed"); }
+      expect(version == 6 && mask == 3 && points == 0 && speed == 1 && jump == 1 && grenades == 0, "Growth persistence failed"); }
     // 第三次白饭继续投移速，构造“2 移速 + 1 弹跳”；死亡退款应把 3 点全部退回。
     expect(grow.awardRice(2) && grow.spendAttribute(0) && grow.speedUpgrades == 2, "Third growth point failed");
     expect(grow.resetUpgrades() && grow.attributePoints == 3 &&
         grow.speedUpgrades == 0 && grow.jumpUpgrades == 0, "Death refund failed");
     { std::ifstream file(grow.path); int version, coins, owned, unlocked, mask, points, speed, jump, grenades;
       file >> version >> coins >> owned >> unlocked >> mask >> points >> speed >> jump >> grenades;
-      expect(version == 5 && mask == 7 && points == 3 && speed == 0 && jump == 0 && grenades == 0, "Refund persistence failed"); }
+      expect(version == 6 && mask == 7 && points == 3 && speed == 0 && jump == 0 && grenades == 0, "Refund persistence failed"); }
     World growthWorld; growthWorld.setGrowth(1, 2);
     expect(std::abs(growthWorld.speedStat - 10.618f) < 0.0005f &&
         std::abs(growthWorld.jumpStat - 11.236f) < 0.0005f, "Growth formula failed");
@@ -152,11 +191,11 @@ void runEconomyTests() {
     expect(bossBlast.bossHealth == 0, "Grenade boss three-hit kill failed");
     std::filesystem::remove(grow.path);
     Menu shop; shop.selected = 5; shop.activate();
-    expect(shop.page == Page::Shop && shop.itemCount() == 4, "Shop entry missing");
+    expect(shop.page == Page::Shop && shop.itemCount() == 5, "Shop entry missing");
     // 使用临时钱包验证弹窗隔离、取消、真实扣款和可重复补货。
     const auto previousWallet = account;
     account = wallet; account.coins = 40;
-    shop.click(690,200); expect(shop.shopModal && !shop.confirmPurchase && account.coins==40, "Opening dialog charged coins");
+    shop.click(550,200); expect(shop.shopModal && !shop.confirmPurchase && account.coins==40, "Opening dialog charged coins");
     shop.hover(80,180); shop.click(80,180); expect(shop.shopModal && shop.selected==2, "Click leaked through dialog");
     shop.back(); expect(!shop.shopModal && shop.page==Page::Shop && account.coins==40, "Cancel changed wallet");
     shop.activate(); shop.move(-1); shop.activate(); expect(account.coins==20 && account.grenades==1 && !shop.shopModal, "Keyboard confirm failed");
@@ -164,7 +203,7 @@ void runEconomyTests() {
     expect(shop.activate()==MenuAction::Denied && !shop.shopModal, "Insufficient funds opened dialog");
     shop.selected=0; expect(shop.activate()==MenuAction::Owned && !shop.shopModal, "Owned item opened dialog");
     std::filesystem::remove(account.path); account=previousWallet;
-    shop.selected = 3; shop.activate(); expect(shop.page == Page::Home, "Shop return failed");
+    shop.selected = 4; shop.activate(); expect(shop.page == Page::Home, "Shop return failed");
     // 无尽重生恢复金币并允许再次计数；闯关重生保留已吃状态。
     World refill; refill.load(0, true);
     refill.level.coins[0].collected = true; refill.scoring.collectCoin(0);

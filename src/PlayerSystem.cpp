@@ -112,7 +112,7 @@ bool Account::loginInDirectories(const std::wstring& name, const std::vector<std
         std::ifstream input(newestFile);
         int version = 0;
         if (!(input >> version >> candidate.coins >> candidate.owned >> candidate.unlocked) ||
-            (version != 2 && version != 3 && version != 4 && version != 5) || candidate.coins < 0 || candidate.owned < 0 || candidate.owned > 3 ||
+            (version < 2 || version > 6) || candidate.coins < 0 || candidate.owned < 0 || candidate.owned > 3 ||
             candidate.unlocked < 1 || candidate.unlocked > (version == 2 ? 5 : SlotCount)) return false;
         // 版本 4 在原有账户字段之后追加养成数据；旧版本按全零养成进度兼容读取。
         if (version >= 4) {
@@ -129,6 +129,8 @@ bool Account::loginInDirectories(const std::wstring& name, const std::vector<std
         }
         // 版本 5 在养成字段后追加商店手榴弹数量；版本 4 存档没有该字段，按 0 枚兼容。
         if (version >= 5 && (!(input >> candidate.grenades) || candidate.grenades < 0)) return false;
+        // 版本 6 保存昵称库存；旧档保留默认的零瓶。
+        if (version >= 6 && (!(input >> candidate.potions) || candidate.potions < 0 || candidate.potions > PotionLimit)) return false;
         for (int i = 0; i < (version == 2 ? 5 : SlotCount); ++i)
             if (!(input >> candidate.bestStars[i] >> candidate.bestScores[i]) ||
                 candidate.bestStars[i] < 0 || candidate.bestStars[i] > 3 || candidate.bestScores[i] < 0) return false;
@@ -158,10 +160,10 @@ bool Account::save(int balance, int items) {
     auto temporary = path; temporary += L".tmp";
     {
         std::ofstream file(temporary, std::ios::trunc);
-        // 版本 5：在账户、养成字段之后追加商店手榴弹数量，保持旧版本可向上迁移。
-        file << 5 << ' ' << balance << ' ' << items << ' ' << unlocked << ' '
+        // 版本 6：在手榴弹库存后追加药水数量，保持旧版本可向上迁移。
+        file << 6 << ' ' << balance << ' ' << items << ' ' << unlocked << ' '
             << riceMask << ' ' << attributePoints << ' ' << speedUpgrades << ' ' << jumpUpgrades
-            << ' ' << grenades;
+            << ' ' << grenades << ' ' << potions;
         for (int i = 0; i < SlotCount; ++i) file << ' ' << bestStars[i] << ' ' << bestScores[i];
         file.flush();
         if (!file) { lastSaveFailed = true; return false; }
@@ -216,6 +218,26 @@ bool Account::resetUpgrades() {
     jumpUpgrades = 0;
     if (save(coins, owned)) return true;
     *this = previous;
+    return false;
+}
+
+bool Account::buyPotion() {
+    // 使用原有账户存盘事务；写入失败时还原余额与库存。
+    if (!ready || coins < PotionPrice || potions >= PotionLimit) return false;
+    const Account previous = *this;
+    coins -= PotionPrice;
+    ++potions;
+    if (save(coins, owned)) return true;
+    *this = previous;
+    return false;
+}
+
+bool Account::usePotion() {
+    // 成功保存后才允许世界激活效果。
+    if (!ready || potions <= 0) return false;
+    --potions;
+    if (save(coins, owned)) return true;
+    ++potions;
     return false;
 }
 
