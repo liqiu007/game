@@ -222,8 +222,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             {{100,180,static_cast<float>(BanWidth),static_cast<float>(BanHeight)},0,0,4,true,ShotKind::Ban},
             {{360,240,150,40},0,0,4,true,ShotKind::Text,L"NS方程"},
             {{560,300,258,40},0,0,4,true,ShotKind::Text,L"局部光滑性猜想"},
-            {{560,412,14,14},0,0,4,true,ShotKind::Star,L"",0},
-            {{596,442,14,14},0,0,4,true,ShotKind::Star,L"",1}};
+            {{560,436,14,14},-GeminiStarSpeed,0,4,true,ShotKind::Star}};
         world.level.enemies = {
             {{430,430,26,28},400,470,0,1,true,2,0,0.3f},
             {{650,430,26,28},620,690,0,-1,true,3,1.95f,0.0f}};

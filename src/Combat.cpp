@@ -63,19 +63,12 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 if (w.dead) return false;
             }
         } else if (isGemini) {
-            // Gemini 满 2.6 秒（含 0.60 秒四芒星前摇）后，朝玩家方向发射上下 ±24° 夹角的金/粉双子星弹幕。
+            // Gemini 满 2.6 秒（含 0.60 秒四芒星前摇）后，朝玩家方向水平发射一颗四芒星。
             if (enemy.attackTimer >= GeminiFireInterval) {
                 enemy.attackTimer = 0;
                 enemy.axeFlash = 0.35f;
-                const float dy = w.player.body.y - enemy.body.y;
-                const float baseAngle = std::atan2(dy, dx);
-                const float offsets[2]{-GeminiStarSpread, GeminiStarSpread};
-                for (int k = 0; k < 2; ++k) {
-                    const float angle = baseAngle + offsets[k];
-                    w.projectiles.push_back({{enemy.body.x + 6.0f, enemy.body.y + 6.0f, 14.0f, 14.0f},
-                        std::cos(angle) * GeminiStarSpeed, std::sin(angle) * GeminiStarSpeed,
-                        3.5f, true, ShotKind::Star, L"", k});
-                }
+                w.projectiles.push_back({{enemy.body.x + 6, enemy.body.y + 6, 14, 14},
+                    direction * GeminiStarSpeed, 0, 3.5f, true, ShotKind::Star});
             }
         } else if (enemy.attackTimer >= (enemy.avatar == 0 ? (w.level.banStorm ? 0.9f : 4.0f) : 1.0f)) {
             enemy.attackTimer = 0;
