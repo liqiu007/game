@@ -2,6 +2,7 @@
 #include "CharacterRenderer.h"
 #include "CharacterSprites.h"
 #include "AiSprites.h"
+#include "GeminiSprites.h"
 #pragma warning(push)
 #pragma warning(disable: 4201)
 #include <graphics.h>
@@ -36,14 +37,18 @@ void drawGrenadeIcon(int x, int y, int r) {
 
 namespace {
 // 最近邻绘制保留像素边缘；镜像、形变与配色仅改变外观。
-void drawSprite(int frame, float cx, float bottom, float sx, float sy, int facing, int palette, bool ai = false) {
+// spriteSet: 0=鲸鱼娘与米饭，1=Claude/GPT/Grok，2=Gemini。
+void drawSprite(int frame, float cx, float bottom, float sx, float sy, int facing, int palette, int spriteSet = 0) {
     for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) {
-        const int index = sprites::index((ai ? aiSprites::Frames[frame][y][x] : sprites::Frames[frame][y][x]));
+        const char ch = spriteSet == 2 ? geminiSprites::Frames[frame][y][x]
+            : (spriteSet == 1 ? aiSprites::Frames[frame][y][x] : sprites::Frames[frame][y][x]);
+        const int index = sprites::index(ch);
         if (!index) continue;
-        const auto color = ai ? aiSprites::Palette[index] : sprites::Palette[index];
+        const auto color = spriteSet == 2 ? geminiSprites::Palette[index]
+            : (spriteSet == 1 ? aiSprites::Palette[index] : sprites::Palette[index]);
         int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
         // 两种可选海洋配色只调整蓝色区域，白围裙、肤色和米饭不受影响。
-        if (!ai && palette && b > r + 25 && b > g + 10) {
+        if (spriteSet == 0 && palette && b > r + 25 && b > g + 10) {
             if (palette == 6) { r = 245; g = 184; b = 65; }
             else if (palette == 7) { r = 240; g = 100; b = 140; }
             else if (palette == 1) { g = std::min(255, g + 55); b = std::max(g, b - 10); }
@@ -62,12 +67,19 @@ void drawSprite(int frame, float cx, float bottom, float sx, float sy, int facin
 }
 void drawWhaleGirl(float cx, float cy, float scale, int facing, int palette,
     float time, float runPhase, bool airborne, float squash, float stretch, bool running, bool falling) {
+    // Gemini 使用独立 64×64 三姿图集（0 待机、1 奔跑、2 跳跃）。
+    if (palette == 8) {
+        const float bob = airborne ? 0 : std::sin(running ? runPhase * 4 : time * 3) * scale;
+        drawSprite(airborne ? 2 : (running ? 1 : 0), cx, cy + 29 * scale + bob,
+            scale * (1 + squash * 0.16f), scale * (1 - squash * 0.14f + stretch * 0.08f), facing, 0, 2);
+        return;
+    }
     // AI 娘分别使用待机、奔跑、跳跃三组图，空中统一使用跳跃姿势。
     if (palette >= 3 && palette <= 5) {
         const int role = std::clamp(palette - 3, 0, 2);
         const float bob = airborne ? 0 : std::sin(running ? runPhase * 4 : time * 3) * scale;
         drawSprite(role + (airborne ? 6 : (running ? 3 : 0)), cx, cy + 29 * scale + bob,
-            scale * (1 + squash * 0.16f), scale * (1 - squash * 0.14f + stretch * 0.08f), facing, 0, true);
+            scale * (1 + squash * 0.16f), scale * (1 - squash * 0.14f + stretch * 0.08f), facing, 0, 1);
         return;
     }
     // 待机轻微呼吸；跑步交替两帧，空中区分上升和下落姿势。

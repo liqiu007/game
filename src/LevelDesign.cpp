@@ -9,8 +9,8 @@
 #include "AdventureMechanics.h"
 #include <algorithm>
 #include <random>
-// 每次创建怪物独立抽签，重生保留形象。
-namespace { int avatar() { static std::mt19937 rng(std::random_device{}()); return std::uniform_int_distribution<int>(0,2)(rng); } }
+// 每次创建怪物独立抽签，重生保留形象（0=Claude、1=GPT、2=Grok、3=Gemini）。
+namespace { int avatar(int maxInclusive = 3) { static std::mt19937 rng(std::random_device{}()); return std::uniform_int_distribution<int>(0, maxInclusive)(rng); } }
 
 namespace game {
 namespace {
@@ -23,11 +23,12 @@ void addRoadCoins(Level& level, std::size_t index) {
         level.coins.push_back({{(previous.right() + p.x) * 0.5f - 8, std::min(previous.y, p.y) - 70, 16, 16}});
     }
 }
-// 无尽模式的怪物形象随深度放开：开头只有近战 Grok，中段加入 GPT，很远之后 Claude 也可能出现。
+// 无尽模式的怪物形象随深度放开：开头只有近战 Grok，随后加入 GPT 与 Gemini，很远之后 Claude 也可能出现。
 int endlessAvatar(std::size_t index) {
     if (index < 6) return 2;
-    if (index < 30) return 1 + avatar() % 2;
-    return avatar();
+    if (index < 14) return 1 + avatar(1);
+    if (index < 30) return 1 + avatar(2);
+    return avatar(3);
 }
 // 通关后段的扩展段地形模板：三组间距、三组宽度和六段高度循环组合，
 // 让十五关不仅在机关上不同，平台的高低起伏与落脚宽窄也各有节奏。
@@ -487,16 +488,19 @@ Level Level::campaign(int index) {
             platform.x + 20.0f, platform.right() - 40.0f});
     }
     bool finalGptAssigned = false;
-    // 敌人形象按关卡投放：第一、二关只有近战的 Grok，第三关起 GPT 登场，第七关起 Claude 也可能出现。
+    // 敌人形象按关卡投放：1–2 关只有 Grok，3 关起 GPT 登场，4 关起 Gemini 登场，7 关起 Claude 也可能出现。
     for (auto& enemy : result.enemies) {
         if (stage < 2) enemy.avatar = 2;
-        else if (stage < 6) enemy.avatar = 1 + avatar() % 2;
+        else if (stage == 2) enemy.avatar = 1 + avatar(1);
+        else if (stage < 6) enemy.avatar = 1 + avatar(2);
         else {
-            // 第七关起逐步提高 Claude 的出现概率，最后一关只保留 Claude 与 GPT。
+            // 第七关起逐步提高 Claude 的出现概率，最后一关不生成 Grok（保留 Claude、GPT 与 Gemini）。
             static std::mt19937 typeRng(std::random_device{}());
             const int chance = 40 + (stage - 6) * 5;
             const int roll = std::uniform_int_distribution<int>(0, 99)(typeRng);
-            enemy.avatar = roll < chance ? 0 : (stage == 14 ? 1 : 1 + avatar() % 2);
+            if (roll < chance) enemy.avatar = 0;
+            else if (stage == 14) enemy.avatar = avatar(1) == 0 ? 1 : 3;
+            else enemy.avatar = 1 + avatar(2);
             if (stage == 14 && !finalGptAssigned) { enemy.avatar = 1; finalGptAssigned = true; }
         }
     }

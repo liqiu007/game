@@ -1,7 +1,7 @@
 // 模块说明：战斗与复合机关。updateCombat() 在一帧内依次处理：
-//   坍塌平台 → 锯轮/激光伤害 → 巡逻敌人（Grok 近战、GPT 字符串弹幕、Claude 封禁图片）
+//   坍塌平台 → 锯轮/激光伤害 → 巡逻敌人（Grok 近战、GPT 字符串弹幕、Claude 封禁图片、Gemini 双子星四芒星）
 //   → 玩家射击 → BOSS 弹幕 → 炮台 → 隐藏拳头 → 推进子弹并结算命中。
-// 敌人形象用 avatar 区分：0=Claude、1=GPT、2=Grok。新增敌人行为时在这里加分支，
+// 敌人形象用 avatar 区分：0=Claude、1=GPT、2=Grok、3=Gemini。新增敌人行为时在这里加分支，
 // 并在 SceneRenderer.cpp 的绘制里补对应外观。
 // 战斗与复合陷阱：坍塌平台、锯轮、巡逻敌人、激光和 BOSS 弹幕。
 #include "Combat.h"
@@ -40,15 +40,19 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             if (w.player.vy > 0 && before.body.bottom() <= enemy.body.y + 6) {
                 enemy.alive = false; w.player.vy = -360; w.player.jumpsLeft = 1;
                 w.scoring.defeatEnemy(static_cast<std::size_t>(&enemy - w.level.enemies.data()));
-            // GPT 只有远程弹幕攻击，贴身接触不会造成伤害；Claude 与 Grok 仍然保留接触伤害。
-            } else if (enemy.avatar == 0) { w.hurt(L"你撞上了巡逻敌人"); if (w.dead) return false; }
+            // GPT 只有远程弹幕攻击，贴身接触不会造成伤害；Claude 与 Gemini 保留接触伤害。
+            } else if (enemy.avatar == 0 || enemy.avatar == 3) {
+                w.hurt(enemy.avatar == 3 ? L"你撞上了 Gemini" : L"你撞上了巡逻敌人");
+                if (w.dead) return false;
+            }
         }
         if (!enemy.alive) continue;
         enemy.axeFlash = std::max(0.0f, enemy.axeFlash - dt);
         const float dx = w.player.body.x - enemy.body.x;
         const bool rangedBan = enemy.avatar == 0;
+        const bool isGemini = enemy.avatar == 3;
         if (std::abs(dx) > (rangedBan ? 900 : 520) ||
-            std::abs(w.player.body.y - enemy.body.y) > (rangedBan ? 320 : 48)) continue;
+            std::abs(w.player.body.y - enemy.body.y) > (rangedBan ? 320 : (isGemini ? 180 : 48))) continue;
         enemy.attackTimer += dt;
         const int direction = dx < 0 ? -1 : 1;
         if (enemy.avatar == 2) {
@@ -57,6 +61,21 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 enemy.attackTimer = 0; enemy.axeFlash = 0.35f;
                 if (overlaps(w.player.body, {enemy.body.x - 48, enemy.body.y - 12, 122, 52})) w.hurt(L"你被 Grok 的斧头击中了", 2);
                 if (w.dead) return false;
+            }
+        } else if (isGemini) {
+            // Gemini 满 2.2 秒（含 0.45 秒四芒星前摇）后，朝玩家方向发射上下 ±18° 夹角的金/粉双子星弹幕。
+            if (enemy.attackTimer >= GeminiFireInterval) {
+                enemy.attackTimer = 0;
+                enemy.axeFlash = 0.35f;
+                const float dy = w.player.body.y - enemy.body.y;
+                const float baseAngle = std::atan2(dy, dx);
+                const float offsets[2]{-GeminiStarSpread, GeminiStarSpread};
+                for (int k = 0; k < 2; ++k) {
+                    const float angle = baseAngle + offsets[k];
+                    w.projectiles.push_back({{enemy.body.x + 6.0f, enemy.body.y + 6.0f, 14.0f, 14.0f},
+                        std::cos(angle) * GeminiStarSpeed, std::sin(angle) * GeminiStarSpeed,
+                        3.5f, true, ShotKind::Star, L"", k});
+                }
             }
         } else if (enemy.attackTimer >= (enemy.avatar == 0 ? (w.level.banStorm ? 0.9f : 4.0f) : 1.0f)) {
             enemy.attackTimer = 0;
@@ -147,8 +166,9 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             if (shot.kind == ShotKind::Text) {
                 if (w.player.stunShields > 0) --w.player.stunShields;
                 else if (w.player.stun <= 0.0f) w.player.stun = World::GptStunSeconds;
-            }
-            else w.hurt(L"你被敌方子弹击中了");
+            } else if (shot.kind == ShotKind::Star) {
+                w.hurt(L"你被 Gemini 的四芒星击中了");
+            } else w.hurt(L"你被敌方子弹击中了");
             if (w.dead) return false; }
         if (!shot.hostile) {
             for (auto& enemy : w.level.enemies)

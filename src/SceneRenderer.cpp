@@ -10,6 +10,7 @@
 #pragma warning(disable: 4201)
 #include <graphics.h>
 #pragma warning(pop)
+#include <algorithm>
 #include <cmath>
 
 namespace game {
@@ -21,6 +22,27 @@ void triangle(int x, int y, int width, int height, COLORREF color) {
 }
 void text(int x, int y, const std::wstring& value, COLORREF color) {
     settextstyle(18, 0, L"Microsoft YaHei"); settextcolor(color); outtextxy(x, y, value.c_str());
+}
+// 发光四芒星绘制：用于 Gemini 前摇预警和金/粉双子星弹幕。
+void drawFourPointStar(int cx, int cy, float outerR, float innerR, float angle, COLORREF fillCol, COLORREF coreCol) {
+    POINT pts[8];
+    for (int i = 0; i < 8; ++i) {
+        const float a = angle + i * 0.78539816f;
+        const float r = (i % 2 == 0) ? outerR : innerR;
+        pts[i].x = cx + static_cast<LONG>(std::round(std::cos(a) * r));
+        pts[i].y = cy + static_cast<LONG>(std::round(std::sin(a) * r));
+    }
+    setfillcolor(fillCol);
+    solidpolygon(pts, 8);
+    POINT core[8];
+    for (int i = 0; i < 8; ++i) {
+        const float a = angle + i * 0.78539816f;
+        const float r = (i % 2 == 0) ? outerR * 0.45f : innerR * 0.45f;
+        core[i].x = cx + static_cast<LONG>(std::round(std::cos(a) * r));
+        core[i].y = cy + static_cast<LONG>(std::round(std::sin(a) * r));
+    }
+    setfillcolor(coreCol);
+    solidpolygon(core, 8);
 }
 }
 void drawBackground(const World& w) {
@@ -184,11 +206,26 @@ void drawCombatScene(const World& w) {
         fill(static_cast<int>(r.x - camera), static_cast<int>(r.y), static_cast<int>(r.right() - camera), static_cast<int>(r.bottom()), c);
     };
     for (const auto& enemy : w.level.enemies) if (enemy.alive) {
-        // AI 形象与碰撞盒分离，名字标识怪物种类。
-        drawWhaleGirl(enemy.body.x + 13 - w.cameraX(), enemy.body.y + 14, 0.75f, enemy.direction, 3 + std::max(0, enemy.avatar), w.elapsed, 0, false, 0, 0);
-        const wchar_t* names[]{L"Claude", L"GPT", L"Grok"};
-        settextstyle(12, 0, L"Microsoft YaHei"); settextcolor(RGB(255,220,170));
-        outtextxy(static_cast<int>(enemy.body.x - w.cameraX()), static_cast<int>(enemy.body.y - 18), names[std::max(0, enemy.avatar)]);
+        // AI 形象与碰撞盒分离，名字标识怪物种类；Gemini 使用独立 8 号图集并在出招时展示跃姿。
+        const int avatar = std::clamp(enemy.avatar, 0, 3);
+        const int palette = avatar == 3 ? 8 : 3 + avatar;
+        const bool gemCast = avatar == 3 && enemy.axeFlash > 0;
+        const bool gemRun = avatar == 3 && enemy.speed > 0 && !gemCast;
+        drawWhaleGirl(enemy.body.x + 13 - w.cameraX(), enemy.body.y + 14, 0.75f, enemy.direction,
+            palette, w.elapsed, w.elapsed * 2.5f, gemCast, 0, 0, gemRun);
+        // Gemini 攻击前 0.45 秒在头顶亮起脉冲四芒星，提示玩家准备躲避上下双星。
+        if (avatar == 3 && enemy.attackTimer >= GeminiFireInterval - GeminiChargeSeconds) {
+            const float charge = (enemy.attackTimer - (GeminiFireInterval - GeminiChargeSeconds)) / GeminiChargeSeconds;
+            const int sx = static_cast<int>(enemy.body.x + 13 - w.cameraX());
+            const int sy = static_cast<int>(enemy.body.y - 24);
+            const bool pink = static_cast<int>(w.elapsed * 16.0f) % 2 == 1;
+            drawFourPointStar(sx, sy, 6.0f + charge * 6.0f, 2.5f + charge * 2.0f, w.elapsed * 5.0f,
+                pink ? RGB(255, 118, 198) : RGB(255, 224, 96), RGB(255, 252, 230));
+        }
+        const wchar_t* names[]{L"Claude", L"GPT", L"Grok", L"Gemini"};
+        settextstyle(12, 0, L"Microsoft YaHei");
+        settextcolor(avatar == 3 ? RGB(210, 185, 255) : RGB(255, 220, 170));
+        outtextxy(static_cast<int>(enemy.body.x - w.cameraX()), static_cast<int>(enemy.body.y - 18), names[avatar]);
     }
     for (const auto& saw : w.level.saws) {
         const int x = static_cast<int>(saw.body.x + 12 - camera), y = static_cast<int>(saw.body.y + 12);
@@ -249,6 +286,13 @@ void drawCombatScene(const World& w) {
             // 字符串弹幕按弹丸自带的文字绘制，内容与碰撞盒宽度一起由发射方决定。
             settextstyle(36, 0, L"Microsoft YaHei"); settextcolor(RGB(255,220,110));
             outtextxy(static_cast<int>(shot.body.x - w.cameraX()), static_cast<int>(shot.body.y), shot.text.c_str());
+        } else if (shot.kind == ShotKind::Star) {
+            // Gemini 金/粉双色旋转四芒星弹幕，尺寸略大于碰撞中心以突出视觉轮廓。
+            const int sx = static_cast<int>(shot.body.x + shot.body.w * 0.5f - w.cameraX());
+            const int sy = static_cast<int>(shot.body.y + shot.body.h * 0.5f);
+            const COLORREF outer = shot.accent == 1 ? RGB(255, 118, 198) : RGB(255, 224, 96);
+            const COLORREF inner = shot.accent == 1 ? RGB(255, 232, 248) : RGB(255, 252, 220);
+            drawFourPointStar(sx, sy, 10.5f, 3.8f, w.elapsed * 6.0f + shot.accent * 0.785f, outer, inner);
         } else box(shot.body, shot.hostile ? RGB(255,98,99) : RGB(255,231,102));
     }
 }

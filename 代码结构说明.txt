@@ -124,8 +124,9 @@ src/main.cpp / src/Game.cpp 里的 Preview：
 --------------
 src/Combat.cpp
   - updateCombat()：坍塌平台、锯轮、激光、巡逻敌人、BOSS 弹幕、炮台、隐藏拳头。
-  - 敌人分三种形象：avatar 0=Claude（远程封禁图片，命中即死）、
-    1=GPT（每秒一发字符串弹幕，只眩晕 2 秒）、2=Grok（近战接触与斧击）。
+  - 敌人分四种形象：avatar 0=Claude（远程封禁图片，命中即死并清档）、
+    1=GPT（每秒一发字符串弹幕，只眩晕 2 秒）、2=Grok（近战接触与斧击）、
+    3=Gemini（第 4 关起登场，每 2.2 秒蓄力 0.45 秒后发射上下 ±18° 夹角的金/粉四芒星，命中正常致死不清档）。
   - 玩家射击：J 键每 0.22 秒一发，朝向跟随最后一次水平移动。
   - BOSS：12 点血，满血每 2 秒、残血每 1.3 秒放一轮三连弹。
 
@@ -150,8 +151,8 @@ src/SceneRenderer.cpp
 src/CharacterRenderer.cpp + CharacterSprites.h
   - 主角（鲸鱼娘）与米饭的像素图集渲染。
 
-src/AiSprites.h
-  - Claude / GPT / Grok 的 AI 娘像素图集（每帧 64×64）。
+src/AiSprites.h / src/GeminiSprites.h
+  - Claude / GPT / Grok（AiSprites.h）与 Gemini（GeminiSprites.h）的 AI 娘像素图集（每帧 64×64）。
 
 src/Menu.cpp
   - 主页面、模式选择、选关卡片（星级、锁图标）、设置、商店的绘制与交互。

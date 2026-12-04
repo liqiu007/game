@@ -208,6 +208,44 @@ void runExtendedTests() {
     axe.level.enemies = {{{80,200,26,28},70,100,0,1,true,2,1.4f}};
     updateCombat(axe,{},axe.player,FixedStep);
     require(axe.dead && axe.health == 0, "Grok axe must kill a one-health player");
+    // Gemini（avatar 3）从第四关起登场，每 2.2 秒发射上下 ±18° 夹角的金/粉双色四芒星弹幕，命中正常致死不清档。
+    for (int level = 0; level < 3; ++level) {
+        World earlyGem; earlyGem.load(level);
+        for (const auto& enemy : earlyGem.level.enemies)
+            require(enemy.avatar != 3, "Gemini must not appear before chapter four");
+    }
+    bool geminiSeen = false;
+    for (int attempt = 0; attempt < 30 && !geminiSeen; ++attempt) {
+        World fourth; fourth.load(3);
+        for (const auto& enemy : fourth.level.enemies)
+            if (enemy.avatar == 3) geminiSeen = true;
+    }
+    require(geminiSeen, "Gemini must appear from chapter four");
+    World gemWait; gemWait.level.platforms.clear(); gemWait.level.spikes.clear(); gemWait.level.overheadTraps.clear();
+    gemWait.player.body = {400,200,24,28};
+    gemWait.level.enemies = {{{100,200,26,28},80,120,0,1,true,3,GeminiFireInterval - 0.1f}};
+    updateCombat(gemWait, {}, gemWait.player, FixedStep);
+    require(gemWait.projectiles.empty(), "Gemini must wait full interval before firing twin stars");
+    World gemFire; gemFire.level.platforms.clear(); gemFire.level.spikes.clear(); gemFire.level.overheadTraps.clear();
+    gemFire.player.body = {400,200,24,28};
+    gemFire.level.enemies = {{{100,200,26,28},80,120,0,1,true,3,GeminiFireInterval}};
+    updateCombat(gemFire, {}, gemFire.player, FixedStep);
+    require(gemFire.projectiles.size() == 2 &&
+        gemFire.projectiles[0].kind == ShotKind::Star && gemFire.projectiles[1].kind == ShotKind::Star &&
+        gemFire.projectiles[0].accent == 0 && gemFire.projectiles[1].accent == 1 &&
+        gemFire.projectiles[0].vx > 0 && gemFire.projectiles[1].vx > 0 &&
+        gemFire.projectiles[0].vy < 0 && gemFire.projectiles[1].vy > 0,
+        "Gemini must fire twin angled gold/pink four-point stars toward player");
+    World gemHit; gemHit.level.enemies.clear(); gemHit.player.body = {50,200,24,28};
+    gemHit.projectiles.push_back({gemHit.player.body,0,0,2,true,ShotKind::Star,L"",1});
+    updateCombat(gemHit, {}, gemHit.player, FixedStep);
+    require(gemHit.dead && gemHit.health == 0 && !gemHit.banPending,
+        "Gemini star hit must kill normally without wiping campaign progress");
+    World gemTouch; gemTouch.level.platforms.clear(); gemTouch.level.spikes.clear(); gemTouch.level.overheadTraps.clear();
+    gemTouch.player.body = {100,200,24,28};
+    gemTouch.level.enemies = {{{100,200,26,28},80,120,0,1,true,3,0.0f}};
+    updateCombat(gemTouch, {}, gemTouch.player, FixedStep);
+    require(gemTouch.dead && gemTouch.health == 0, "Gemini side contact must hurt player");
     // 一滴血、致命伤害和重生恢复均由独立血量系统管理。
     World blood; require(blood.health == 1, "Initial health must be one");
     blood.hurt(L"测试受伤");
@@ -259,7 +297,7 @@ void runExtendedTests() {
     for (int i = 0; i < 15; ++i) {
         World expanded; expanded.load(i);
         require(expanded.chapter == i && expanded.level.width > 3600, "Expanded chapter missing");
-        for (const auto& enemy : expanded.level.enemies) require(enemy.avatar >= 0 && enemy.avatar < 3, "Invalid AI monster");
+        for (const auto& enemy : expanded.level.enemies) require(enemy.avatar >= 0 && enemy.avatar < 4, "Invalid AI monster");
     }
     Menu cards; cards.page = Page::Levels;
     // 覆盖所有卡片文字，防止扩充关卡后旧名称数组发生越界。
@@ -402,10 +440,10 @@ void runExtendedTests() {
         deep.extendEndless();
     }
     checkPlatformLimits(deep.level);
-    bool avatars[3]{false, false, false};
+    bool avatars[4]{false, false, false, false};
     for (const auto& deepEnemy : deep.level.enemies)
-        if (deepEnemy.avatar >= 0 && deepEnemy.avatar < 3) avatars[deepEnemy.avatar] = true;
-    require(avatars[0] && avatars[1] && avatars[2], "Endless must eventually spawn Claude, GPT and Grok");
+        if (deepEnemy.avatar >= 0 && deepEnemy.avatar < 4) avatars[deepEnemy.avatar] = true;
+    require(avatars[0] && avatars[1] && avatars[2] && avatars[3], "Endless must eventually spawn Claude, GPT, Grok and Gemini");
     require(!deep.level.fallingSpikes.empty(), "Endless must contain falling spikes");
     require(!deep.level.cannons.empty(), "Endless must contain horizontal cannons");
     require(deep.level.theme != 5, "Endless must vary background theme with depth");
@@ -455,7 +493,7 @@ void runExtendedTests() {
                     if (armed.level.enemies.size() < 6)
                         throw std::runtime_error(("Chapter " + std::to_string(i + 1) + " must spawn at least six enemies").c_str());
                     for (const auto& armedEnemy : armed.level.enemies)
-                        require(armedEnemy.avatar >= 0 && armedEnemy.avatar < 3, "Campaign enemies must have a valid avatar");
+                        require(armedEnemy.avatar >= 0 && armedEnemy.avatar < 4, "Campaign enemies must have a valid avatar");
                 }
                 // 十五关的地形也必须各不相同：比较扩展段（第 10 块平台之后）的“高度序列”，
                 // 任意两关完全相同就说明 StageLayout 表被误改成重复模板。
