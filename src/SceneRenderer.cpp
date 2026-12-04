@@ -213,7 +213,7 @@ void drawCombatScene(const World& w) {
         const bool gemRun = avatar == 3 && enemy.speed > 0 && !gemCast;
         drawWhaleGirl(enemy.body.x + 13 - w.cameraX(), enemy.body.y + 14, 0.75f, enemy.direction,
             palette, w.elapsed, w.elapsed * 2.5f, gemCast, 0, 0, gemRun);
-        // Gemini 攻击前 0.45 秒在头顶亮起脉冲四芒星，提示玩家准备躲避上下双星。
+        // Gemini 攻击前 0.60 秒在头顶亮起脉冲四芒星，提示玩家准备躲避上下双星。
         if (avatar == 3 && enemy.attackTimer >= GeminiFireInterval - GeminiChargeSeconds) {
             const float charge = (enemy.attackTimer - (GeminiFireInterval - GeminiChargeSeconds)) / GeminiChargeSeconds;
             const int sx = static_cast<int>(enemy.body.x + 13 - w.cameraX());

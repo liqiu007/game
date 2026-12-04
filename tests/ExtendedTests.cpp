@@ -208,7 +208,7 @@ void runExtendedTests() {
     axe.level.enemies = {{{80,200,26,28},70,100,0,1,true,2,1.4f}};
     updateCombat(axe,{},axe.player,FixedStep);
     require(axe.dead && axe.health == 0, "Grok axe must kill a one-health player");
-    // Gemini（avatar 3）从第四关起登场，每 2.2 秒发射上下 ±18° 夹角的金/粉双色四芒星弹幕，命中正常致死不清档。
+    // Gemini（avatar 3）从第四关起登场，每 2.6 秒发射上下 ±24° 夹角的金/粉双色四芒星弹幕，命中正常致死不清档。
     for (int level = 0; level < 3; ++level) {
         World earlyGem; earlyGem.load(level);
         for (const auto& enemy : earlyGem.level.enemies)
@@ -236,6 +236,22 @@ void runExtendedTests() {
         gemFire.projectiles[0].vx > 0 && gemFire.projectiles[1].vx > 0 &&
         gemFire.projectiles[0].vy < 0 && gemFire.projectiles[1].vy > 0,
         "Gemini must fire twin angled gold/pink four-point stars toward player");
+    // 正对玩家时逐颗核对速度和角度，预警包含在总冷却内。
+    static_assert(GeminiFireInterval == 2.6f && GeminiChargeSeconds == 0.60f);
+    for (const auto& star : gemFire.projectiles) {
+        const float angle = std::atan2(star.vy, star.vx) * 180.0f / 3.14159265f;
+        require(std::abs(std::hypot(star.vx, star.vy) - 165.0f) < 0.01f &&
+            std::abs(angle - (star.accent == 0 ? -24.0f : 24.0f)) < 0.01f, "Gemini star velocity");
+    }
+    // 星弹先入队且已接触玩家，普通子弹应优先抵消它，无伤且无分。
+    World intercept;
+    intercept.player.body = {50,200,24,28};
+    const int hp = intercept.health, initialScore = intercept.scoring.total();
+    intercept.projectiles = {{intercept.player.body,0,0,2,true,ShotKind::Star},
+        {intercept.player.body,0,0,2,false,ShotKind::Normal}};
+    updateCombat(intercept, {}, intercept.player, FixedStep);
+    require(intercept.projectiles.empty() && !intercept.dead && intercept.health == hp &&
+        intercept.scoring.total() == initialScore, "Star interception must consume both shots without damage or score");
     World gemHit; gemHit.level.enemies.clear(); gemHit.player.body = {50,200,24,28};
     gemHit.projectiles.push_back({gemHit.player.body,0,0,2,true,ShotKind::Star,L"",1});
     updateCombat(gemHit, {}, gemHit.player, FixedStep);

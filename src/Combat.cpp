@@ -63,7 +63,7 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 if (w.dead) return false;
             }
         } else if (isGemini) {
-            // Gemini 满 2.2 秒（含 0.45 秒四芒星前摇）后，朝玩家方向发射上下 ±18° 夹角的金/粉双子星弹幕。
+            // Gemini 满 2.6 秒（含 0.60 秒四芒星前摇）后，朝玩家方向发射上下 ±24° 夹角的金/粉双子星弹幕。
             if (enemy.attackTimer >= GeminiFireInterval) {
                 enemy.attackTimer = 0;
                 enemy.axeFlash = 0.35f;
@@ -153,8 +153,21 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
         // 大型武器弹幕碰到实体地形即消失，避免穿越整张地图封锁路线。
         if (shot.kind != ShotKind::Normal) {
             for (const auto& tile : w.level.platforms) if (overlaps(shot.body, tile)) { shot.life = 0; break; }
-            if (shot.life <= 0) continue;
         }
+    }
+    // 先用同一帧的位置结算拦截，再处理角色受击，避免结果取决于弹丸的插入顺序。
+    for (auto& bullet : w.projectiles) {
+        if (bullet.hostile || bullet.kind != ShotKind::Normal || bullet.life <= 0) continue;
+        for (auto& star : w.projectiles) {
+            if (star.hostile && star.kind == ShotKind::Star && star.life > 0 && overlaps(bullet.body, star.body)) {
+                bullet.life = 0;
+                star.life = 0;
+                break;
+            }
+        }
+    }
+    for (auto& shot : w.projectiles) {
+        if (shot.life <= 0) continue;
         if (shot.hostile && overlaps(shot.body, w.player.body)) { shot.life = 0;
             // 测试无敌会直接吃掉封禁弹幕，不进入封禁结算。
             if (shot.kind == ShotKind::Ban) {
