@@ -51,7 +51,8 @@ constexpr float kDefaultGrenadeAngle = 0.5235988f; // 30°
 
 }
 
-int Game::run(Preview preview, bool debugSix) {
+int Game::run(Preview preview, bool debugSix, bool allLevels) {
+    const bool debugSession = debugSix || allLevels;
     // 第一步：创建窗口。正常启动停留主页面，截图模式直接进入指定页面或场景。
     const bool smokeTest = preview != Preview::None;
     // 昵称登录在图形窗口创建后执行。
@@ -99,7 +100,7 @@ int Game::run(Preview preview, bool debugSix) {
     SetWindowTextW(window, L"game | 极限试炼");
     setbkmode(TRANSPARENT);
     BeginBatchDraw();
-    if (!smokeTest) {
+    if (!smokeTest && !debugSession) {
         // 登录不可跳过，取消退出；空白昵称和不可读存档提示后重新输入。
         wchar_t name[21]{};
         while (true) {
@@ -233,6 +234,15 @@ int Game::run(Preview preview, bool debugSix) {
         world.load(5); menu.chosenLevel = 5; menu.endlessMode = false; menu.page = Page::Playing;
         SetWindowTextW(window, L"game | 第六关调试");
     }
+    if (allLevels) {
+        // 临时选关只使用内存账户，退出后恢复正常昵称登录。
+        account = Account{};
+        account.nickname = L"临时全关解锁";
+        account.unlocked = 15;
+        menu.page = Page::Levels;
+        menu.selected = 14;
+        SetWindowTextW(window, L"game | 临时全关解锁");
+    }
     using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
     double accumulator = 0;
@@ -254,7 +264,7 @@ int Game::run(Preview preview, bool debugSix) {
         world.invincible = invincible;
         // 死亡退款：把已投入的移速/弹跳点数退回剩余点，属性条立即回到基础 10。
         if (!world.dead) deathGrowthReset = false;
-        else if (!deathGrowthReset && account.ready && !smokeTest && !debugSix) {
+        else if (!deathGrowthReset && account.ready && !smokeTest && !debugSession) {
             if (account.speedUpgrades + account.jumpUpgrades > 0) {
                 if (account.resetUpgrades()) { applyGrowth(world); deathGrowthReset = true; }
             } else {
@@ -384,7 +394,7 @@ int Game::run(Preview preview, bool debugSix) {
             if (world.won && (pressed(VK_RETURN) || victory == VictoryAction::Next)) {
                 // 存档还没成功时先立刻重试一次，失败则留在结算页并显示红字提示，
                 // 避免玩家按“下一关”却被静默送回主页，误以为关卡没有解锁。
-                if (!smokeTest && !debugSix && !progressSaved)
+                if (!smokeTest && !debugSession && !progressSaved)
                     progressSaved = account.complete(world.chapter, evaluateStars(world).count, world.scoring.total());
                 const bool advance = world.chapter < 14 && world.chapter + 1 < account.unlocked;
                 if (advance) { world.load(world.chapter + 1); applyGrowth(world); menu.chosenLevel = world.chapter; }
@@ -415,7 +425,7 @@ int Game::run(Preview preview, bool debugSix) {
                     world.update({controls.left, controls.right, pendingJump, controls.shoot, controls.fastFall, controls.jumpHeld}, FixedStep);
                     pendingCoins += world.scoring.coinsCollected() - coinsBefore;
                     // 新拾取白饭只兑换一次；账户层用关卡位图防止重复刷点。
-                    if (!smokeTest && !debugSix && account.ready && !world.endless) {
+                    if (!smokeTest && !debugSession && account.ready && !world.endless) {
                         const int riceAfter = static_cast<int>(std::count_if(world.level.feathers.begin(), world.level.feathers.end(),
                             [](const auto& f) { return f.collected; }));
                         if (riceAfter > riceBefore) account.awardRice(world.chapter);
@@ -432,9 +442,9 @@ int Game::run(Preview preview, bool debugSix) {
             if (world.endless) {
                 world.banPending = false;
                 world.deathReason = L"封禁命中：本局结束，闯关进度不受影响";
-            } else if (smokeTest || debugSix || account.resetCampaign()) {
+            } else if (smokeTest || debugSession || account.resetCampaign()) {
                 // 调试账户只改内存；正式游戏必须成功保存后才能离开封禁结算。
-                account.unlocked = 1; account.bestStars.fill(0); account.bestScores.fill(0);
+                account.unlocked = allLevels ? 15 : 1; account.bestStars.fill(0); account.bestScores.fill(0);
                 world.banPending = false; world.chapter = 0; world.checkpointActive = false;
                 world.stamina = 0; menu.chosenLevel = 0;
                 world.deathReason = L"封禁命中：闯关进度已清零，请从第一关重新开始";
@@ -442,7 +452,7 @@ int Game::run(Preview preview, bool debugSix) {
         }
         // 通关存档：成功才标记已保存；失败时按固定间隔重试，并由 HUD 与结算页明确提示，
         // 避免出现“第一关打通了却没有解锁第二关”却毫无反馈的情况。
-        if (!smokeTest && !debugSix && world.won && !world.endless && !progressSaved) {
+        if (!smokeTest && !debugSession && world.won && !world.endless && !progressSaved) {
             saveRetryDelay -= static_cast<float>(frameTime);
             if (saveRetryDelay <= 0) {
                 progressSaved = account.complete(world.chapter, evaluateStars(world).count, world.scoring.total());
@@ -452,7 +462,7 @@ int Game::run(Preview preview, bool debugSix) {
         if (world.won && menu.page == Page::Playing && (focused || smokeTest)) victoryAge += static_cast<float>(frameTime);
         if (smokeTest) victoryAge = 3;
         // 仅真实游玩入账，保存失败保留待存金币并重试。
-        if (!smokeTest && !debugSix && pendingCoins > 0 && account.earn(pendingCoins)) pendingCoins = 0;
+        if (!smokeTest && !debugSession && pendingCoins > 0 && account.earn(pendingCoins)) pendingCoins = 0;
         // 死亡反馈单独推进，规则世界保持冻结；菜单、失焦和暂停不消耗动画。
         if (world.dead && !wasDead) {
             paused = false;
