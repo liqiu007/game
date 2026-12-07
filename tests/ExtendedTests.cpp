@@ -208,7 +208,7 @@ void runExtendedTests() {
     axe.level.enemies = {{{80,200,26,28},70,100,0,1,true,2,1.4f}};
     updateCombat(axe,{},axe.player,FixedStep);
     require(axe.dead && axe.health == 0, "Grok axe must kill a one-health player");
-    // Gemini（avatar 3）从第四关起登场，每 2.6 秒水平发射一颗四芒星，命中正常致死不清档。
+    // Gemini（avatar 3）从第四关起登场，每 2.6 秒发射交织双星，命中正常致死不清档。
     for (int level = 0; level < 3; ++level) {
         World earlyGem; earlyGem.load(level);
         for (const auto& enemy : earlyGem.level.enemies)
@@ -227,17 +227,32 @@ void runExtendedTests() {
     updateCombat(gemWait, {}, gemWait.player, FixedStep);
     require(gemWait.projectiles.empty(), "Gemini must wait full interval before firing a star");
     World gemFire; gemFire.level.platforms.clear(); gemFire.level.spikes.clear(); gemFire.level.overheadTraps.clear();
-    // 玩家在不同高度和方位时，每次都只向对应一侧水平发射一颗星。
+    // 玩家在不同高度和方位时，每次都向对应一侧发射反相位双星。
     static_assert(GeminiFireInterval == 2.6f && GeminiChargeSeconds == 0.60f);
     for (int direction : {-1, 1}) {
         gemFire.projectiles.clear();
         gemFire.player.body = {300.0f + direction * 200, 150, 24, 28};
         gemFire.level.enemies = {{{300,200,26,28},280,320,0,1,true,3,GeminiFireInterval}};
         updateCombat(gemFire, {}, gemFire.player, FixedStep);
-        require(gemFire.projectiles.size() == 1, "Gemini must fire one star");
-        const auto& star = gemFire.projectiles.front();
-        require(star.hostile && star.kind == ShotKind::Star && star.vx == direction * 165.0f &&
-            star.vy == 0, "Gemini star must fly horizontally toward player");
+        require(gemFire.projectiles.size() == 2, "Gemini must launch a star pair");
+        gemFire.level.enemies.clear();
+        const auto& gold = gemFire.projectiles[0];
+        const auto& pink = gemFire.projectiles[1];
+        require(gold.accent == 0 && pink.accent == 1 && gold.volley == pink.volley &&
+            gold.vx == direction * 155 && pink.vx == gold.vx, "Twin star launch");
+        // 模拟站在实体平台上发射，四分之一周期后中缝应能容纳玩家。
+        gemFire.level.platforms = {{0,228,1000,24}};
+        updateCombat(gemFire, {}, gemFire.player, GeminiStarPeriod / 4 - FixedStep);
+        require(gemFire.projectiles.size() == 2 && std::abs(gold.body.y - pink.body.y - 52) < 0.01f &&
+            gold.body.y - pink.body.bottom() >= 28, "Twin stars must leave a passable opening");
+        if (direction == 1) {
+            // 在半周期交点同时拦截两颗；另一侧的用例在波峰只拦截一颗。
+            updateCombat(gemFire, {}, gemFire.player, GeminiStarPeriod / 4);
+        }
+        const Rect target = gold.body;
+        gemFire.projectiles.push_back({target,0,0,1,false});
+        updateCombat(gemFire, {}, gemFire.player, 0);
+        require(gemFire.projectiles.size() == (direction == 1 ? 0u : 1u), "Twin star interception");
     }
     // 星弹先入队且已接触玩家，普通子弹应优先抵消它，无伤且无分。
     World intercept;

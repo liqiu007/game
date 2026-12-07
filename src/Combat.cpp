@@ -63,12 +63,17 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 if (w.dead) return false;
             }
         } else if (isGemini) {
-            // Gemini 满 2.6 秒（含 0.60 秒四芒星前摇）后，朝玩家方向水平发射一颗四芒星。
+            // Gemini 满 2.6 秒（含 0.60 秒四芒星前摇）后，朝玩家方向发射上下交织的金粉双星。
             if (enemy.attackTimer >= GeminiFireInterval) {
                 enemy.attackTimer = 0;
                 enemy.axeFlash = 0.35f;
-                w.projectiles.push_back({{enemy.body.x + 6, enemy.body.y + 6, 14, 14},
-                    direction * GeminiStarSpeed, 0, 3.5f, true, ShotKind::Star});
+                // 抬高发射中心线，给下摆的星弹留足空间，避免刚发射就撞脚下平台。
+                const float centerY = enemy.body.bottom() - GeminiStarAmplitude - 15;
+                const auto volley = w.nextStarVolley++;
+                for (int color = 0; color < 2; ++color) {
+                    w.projectiles.push_back({{enemy.body.x + 6, centerY, 14, 14},
+                        direction * GeminiStarSpeed, 0, 3.5f, true, ShotKind::Star, L"", color, volley, centerY});
+                }
             }
         } else if (enemy.attackTimer >= (enemy.avatar == 0 ? (w.level.banStorm ? 0.9f : 4.0f) : 1.0f)) {
             enemy.attackTimer = 0;
@@ -143,6 +148,11 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
     // 第六步：推进子弹，处理命中并删除过期对象，避免弹丸无限累积。
     for (auto& shot : w.projectiles) {
         shot.body.x += shot.vx * dt; shot.body.y += shot.vy * dt; shot.life -= dt;
+        if (shot.kind == ShotKind::Star && shot.volley != 0) {
+            shot.waveAge += dt;
+            const float wave = std::sin(shot.waveAge * (6.2831853f / GeminiStarPeriod));
+            shot.body.y = shot.centerY + (shot.accent ? -wave : wave) * GeminiStarAmplitude;
+        }
         // 大型武器弹幕碰到实体地形即消失，避免穿越整张地图封锁路线。
         if (shot.kind != ShotKind::Normal) {
             for (const auto& tile : w.level.platforms) if (overlaps(shot.body, tile)) { shot.life = 0; break; }
@@ -155,6 +165,13 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             if (star.hostile && star.kind == ShotKind::Star && star.life > 0 && overlaps(bullet.body, star.body)) {
                 bullet.life = 0;
                 star.life = 0;
+                // 交汇时，子弹同时覆盖同一发的另一颗星才触发双消。
+                if (star.volley != 0) {
+                    for (auto& twin : w.projectiles) {
+                        if (twin.volley == star.volley && twin.life > 0 && overlaps(star.body, twin.body) &&
+                            overlaps(bullet.body, twin.body)) twin.life = 0;
+                    }
+                }
                 break;
             }
         }

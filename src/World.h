@@ -62,12 +62,18 @@ struct HorizontalCannon { Rect body; int direction = -1; float period = 2.6f, ti
 struct SpringFist { Rect body; float timer = 0; };
 // 敌方弹幕分四类：普通圆形子弹、Claude 的封禁图片、GPT 的文字字符串，以及 Gemini 的四芒星。
 enum class ShotKind { Normal, Ban, Text, Star };
-// Gemini 双子星攻击常量：每 2.6 秒蓄力 0.60 秒后水平发射一颗四芒星。
+// Gemini 双子星攻击常量：每 2.6 秒蓄力 0.60 秒后发射反相位正弦双星。
 inline constexpr float GeminiFireInterval = 2.6f;
 inline constexpr float GeminiChargeSeconds = 0.60f;
-inline constexpr float GeminiStarSpeed = 165.0f;
+inline constexpr float GeminiStarSpeed = 155.0f;
+inline constexpr float GeminiStarAmplitude = 26.0f;
+inline constexpr float GeminiStarPeriod = 1.2f;
 // 字符串弹幕把要显示的文字一并存进弹丸；accent 用于区分 Gemini 金(0)/粉(1)异色四芒星。
-struct Projectile { Rect body; float vx, vy, life = 3; bool hostile = false; ShotKind kind = ShotKind::Normal; std::wstring text; int accent = 0; };
+struct Projectile { Rect body; float vx, vy, life = 3; bool hostile = false; ShotKind kind = ShotKind::Normal; std::wstring text; int accent = 0;
+    // 同一发的双星共用编号和中心线，颜色决定摆动方向。
+    unsigned long long volley = 0;
+    float centerY = 0, waveAge = 0;
+};
 // 特殊陷阱保持世界坐标；夹击类型关联现有地面尖刺，使上下两侧同步动作。
 enum class TrapStyle { Ceiling, Crusher };
 struct OverheadTrap {
@@ -145,6 +151,7 @@ public:
     static constexpr int MaxHealth = 1;
     // GPT 的字符串弹幕只眩晕不扣血；眩晕时间 2026-11-04 从 10 秒缩短为 2 秒。
     static constexpr float GptStunSeconds = 2.0f;
+    unsigned long long nextStarVolley = 1;
     int health = MaxHealth;
     float hurtCooldown = 0;
     void resetBlood();
