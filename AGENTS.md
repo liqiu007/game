@@ -10,9 +10,3 @@
 6. 如果网络、权限或分支保护导致推送失败，保留本地提交，明确报告未同步状态和原因，不宣称 GitHub 已更新。
 7. 最终回复简要报告修改内容、验证结果、提交编号及 GitHub 同步状态。
 8. 后续游戏更新统一在桌面游戏目录下的 game 项目（game/game.sln）中完成；每批修改验证后提交到该项目的本地 Git 仓库。
-9. ## GPT 子代理协作规范
-- 当需要编写复杂 C++ 逻辑、算法实现或进行代码审查时，通过内置终端直接调用本地 GPT 子代理。
-- **标准执行命令**：
-  `$env:HTTP_PROXY="http://127.0.0.1:15556"; $env:HTTPS_PROXY="http://127.0.0.1:15556"; "<具体任务要求与目标文件路径>" | codex exec -C game --approve-for-me -`
-  （当前 `codex v0.174.0` 的 `exec` 子命令不支持 `--full-auto`，改用 `--approve-for-me` 启用 `workspace-write` 沙箱与自动审批；仅做代码审查或只读检查时可替换为 `-s read-only`。通过管道和 `-` 传入指令可避免非交互终端阻塞等待 `stdin`。）
-- **分工原则**：由你（Gemini）负责拆解需求、读取现有代码并生成精准指令喂给 `codex exec`，待 GPT 修改完成后由你检查 `git diff` 并运行 `msbuild` 与 `--self-test` 验证。

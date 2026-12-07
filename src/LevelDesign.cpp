@@ -3,9 +3,9 @@
 //   buildBaseLayout()     —— 按该关的台阶表重建开局地形（第 1、2 块保持教学关位置）
 //   addBaseHazards()      —— 开局段的招牌机关
 //   addCampaignHazards()  —— 扩展段的招牌机关
-// 装配顺序固定：铺地形 → 定终点 → 摆旗帜 → 放机关 → 补怪物 → 断桥终检 → 补金币。
-// 先摆旗帜再放机关，是为了让贴地机关避开重生点；断桥终检保证门、旗帜、怪物、机关与金币
-// 都不会落在会坍塌的桥面上。修改某一关时：先找 Stages 的对应行，再找两个 add*Hazards 的 case。
+// 装配顺序固定：铺地形 → 定终点 → 放机关 → 补怪物 → 限额裁剪与断桥终检 → 按危险权重摆旗帜与末段补威胁 → 补金币。
+// 旗帜后置生成：在所有平台、断桥、机关限额和巡逻怪落位后，统计全关危险权重动态选取安全实体平台，
+// 并对非 BOSS 关收紧终点前强制留白、消除第二面旗帜至终点门之间的真空段。修改某一关时：先找 Stages 的对应行，再找两个 add*Hazards 的 case。
 // 每关只保留一到三种“招牌机关”，避免十五关都变成同一种机关大杂烩。
 // 十五关配置与无尽地图生成：关卡共享基础操作，主题、机关和通关目标各不相同。
 #include "World.h"
@@ -344,8 +344,7 @@ void sanitizeFragile(Level& level) {
         [&](const Rect& flag) { return standsOnFragile(level, flag); }), level.checkpoints.end());
 }
 
-// 判断扩展段某块平台是否被存档旗帜占用：有旗帜的平台不摆贴地机关，
-// 否则玩家重生时可能直接站在激光或尖刺里。倒挂尖刺与下落尖刺仍在安全高度，不受限制。
+// 判断某块平台是否已有存档旗帜：供旗帜生成后的末段威胁补齐跳过旗帜同台，避免新增威胁压住重生点。
 bool holdsCampaignFlag(const Level& level, const Rect& platform) {
     for (const auto& flag : level.checkpoints)
         if (flag.right() > platform.x && flag.x < platform.right()) return true;
@@ -376,8 +375,7 @@ void buildBaseLayout(Level& level, const StageSpec& spec) {
     }
 }
 
-// 扩展段只负责铺路：先只生成平台，机关稍后再按关卡单独摆放。
-// 这样存档旗帜可以先挑选落脚平台，地面类机关再避开这些平台，重生点不会落在危险物上。
+// 扩展段只负责铺路：先生成全部平台与断桥标记，机关、巡逻怪与后置动态旗帜随后分阶段独立装配。
 void buildCampaignExpansion(Level& level, const StageSpec& spec, int stage) {
     // 扩展段的第一块平台要接得上开局段的最后一块：台阶表的收尾高度和扩展段高度循环
     // 可能差得比较远（例如第 11 关收在最高处、扩展段从低处起），这里夹一次高度，
@@ -532,15 +530,17 @@ void addBaseHazards(Level& level, int stage, int difficulty) {
 // 扩展段机关：每关在这里只强化一种“机关语言”，并用不同的出现节奏把它讲完。
 // difficulty 是 1~5 的难度档：第 4 档起在中段补光柱，第 5 档把光柱加密一倍。
 void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t first) {
+    // 非 BOSS 关将终点门前强制安全区从 420 像素收紧至 180 像素，避免末段出现长距离无威胁真空；
+    // BOSS 关仍保留 420 像素竞技场缓冲，防止常规炮台或光柱干扰终局 BOSS 对决。
+    const float goalSafeMargin = level.boss ? 420.0f : 180.0f;
     // 扩展段从开局台阶表之后开始（first 由 campaign() 按实际块数算好）；
     // i 用于让机关按“段序”错开摆放，不依赖绝对下标。
     for (std::size_t index = first; index < level.platforms.size(); ++index) {
         // 断桥上什么都不能有：整段跳过，连怪物密度也不往这里补。
         if (isFragileIndex(level, index)) continue;
         const Rect platform = level.platforms[index];
-        // 终点平台以及终点前最后一小段保持干净：不摆贴地机关与远程机关，
-        // 这样结算区有安全落脚点，终焉关的 BOSS 与守门 Claude 也不会和残留炮台互相干扰。
-        if (index + 1 >= level.platforms.size() || platform.right() > level.goal.x - 420.0f) continue;
+        // 终点平台以及终点前安全留白内不摆常规机关，保证进门结算落脚区干净。
+        if (index + 1 >= level.platforms.size() || platform.right() > level.goal.x - goalSafeMargin) continue;
         const std::size_t i = index - first;
         const bool reserved = holdsCampaignFlag(level, platform);
         switch (stage) {
@@ -631,53 +631,434 @@ void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t fir
     for (std::size_t index = first; index < level.platforms.size(); ++index) {
         if (isFragileIndex(level, index)) continue;
         const Rect platform = level.platforms[index];
-        if (index + 1 >= level.platforms.size() || platform.right() > level.goal.x - 420.0f) continue;
+        if (index + 1 >= level.platforms.size() || platform.right() > level.goal.x - goalSafeMargin) continue;
         const std::size_t i = index - first;
         const bool wanted = difficulty >= 5 ? (i % 2 == 1) : (i % 3 == 1);
         if (wanted) addLaser(level, index, platform.w * 0.35f, 3.4f, 1.0f, static_cast<float>(i) * 0.35f + 0.9f);
     }
 }
 
-// 数量兜底：机关与旗帜占位都可能让某关怪物偏少，这里沿主路中段往后补到目标数量。
-// 出生点附近留出安全区，断桥与旗帜所在平台不摆巡逻者，终点前 420 像素同样保持干净。
+// 数量兜底：沿主路中段向后均匀补足到目标怪物数。
+// 出生区与星羽支线回落平台（前 3 块平台）留出安全区，断桥不摆巡逻者；非 BOSS 关终点前安全区收紧至 180 像素。
 void ensureEnemyCount(Level& level, int target) {
-    for (std::size_t index = 2; index + 1 < level.platforms.size() &&
-        static_cast<int>(level.enemies.size()) < target; ++index) {
+    const float goalSafeMargin = level.boss ? 420.0f : 180.0f;
+    std::vector<std::size_t> candidates;
+    for (std::size_t index = 3; index + 1 < level.platforms.size(); ++index) {
         if (isFragileIndex(level, index)) continue;
         const Rect& platform = level.platforms[index];
         if (platform.w < 96.0f) continue;
         if (platform.x < level.spawnX + 300.0f) continue;
-        if (platform.right() > level.goal.x - 420.0f) continue;
+        if (platform.right() > level.goal.x - goalSafeMargin) continue;
         if (holdsCampaignFlag(level, platform)) continue;
         const bool occupied = std::any_of(level.enemies.begin(), level.enemies.end(), [&](const Enemy& enemy) {
             return enemy.body.x < platform.right() && enemy.body.x + enemy.body.w > platform.x;
         });
-        if (occupied) continue;
-        addPatrol(level, index, platform.w * 0.55f);
+        if (!occupied) candidates.push_back(index);
+    }
+    // 先隔台均匀铺满全图（含后段），若仍不足目标数，再从首尾两端向中间对向补齐奇数空位，
+    // 既消除末段无怪真空，又将 55%～60% 区间的纯净落脚台留给后置的第二面存档旗帜。
+    for (std::size_t slot = 0;
+         slot < candidates.size() && static_cast<int>(level.enemies.size()) < target; slot += 2) {
+        const std::size_t index = candidates[slot];
+        addPatrol(level, index, level.platforms[index].w * 0.55f);
+    }
+    std::vector<std::size_t> oddSlots;
+    for (std::size_t slot = 1; slot < candidates.size(); slot += 2) oddSlots.push_back(candidates[slot]);
+    std::size_t head = 0, tail = oddSlots.size();
+    bool takeTail = true;
+    while (head < tail && static_cast<int>(level.enemies.size()) < target) {
+        const std::size_t index = takeTail ? oddSlots[--tail] : oddSlots[head++];
+        takeTail = !takeTail;
+        addPatrol(level, index, level.platforms[index].w * 0.55f);
     }
 }
 
-// 敌人形象按关卡投放：第一、二关只有近战的 Grok，第三关起 GPT 登场，
-// 第四关起开放 Gemini，第七关起开放 Claude。
+// 按关卡规则为单只巡逻敌人抽取形象：1–2 关仅 Grok，3 关起开放 GPT，4 关起开放 Gemini，7 关起按递增概率投放 Claude。
+int rollStageAvatar(int stage, bool& finalGptAssigned) {
+    if (stage < 2) return 2;
+    if (stage == 2) return 1 + avatar(1);
+    if (stage < 6) return 1 + avatar(2);
+    // 第七关起逐步提高 Claude 的出现概率，最后一关不生成 Grok（保留 Claude、GPT 与 Gemini）。
+    static std::mt19937 typeRng(std::random_device{}());
+    const int chance = 40 + (stage - 6) * 5;
+    const int roll = std::uniform_int_distribution<int>(0, 99)(typeRng);
+    int chosen = 1;
+    if (roll < chance) chosen = 0;
+    else if (stage == 14) chosen = avatar(1) == 0 ? 1 : 3;
+    else chosen = 1 + avatar(2);
+    if (stage == 14 && !finalGptAssigned) { chosen = 1; finalGptAssigned = true; }
+    return chosen;
+}
+
+// 敌人形象按关卡投放：统一为当前已生成的全部巡逻敌人分配合法形象。
 void assignAvatars(Level& level, int stage) {
     bool finalGptAssigned = false;
-    // 敌人形象按关卡投放：1–2 关只有 Grok，3 关起 GPT 登场，4 关起 Gemini 登场，7 关起 Claude 也可能出现。
     for (auto& enemy : level.enemies) {
-        if (stage < 2) enemy.avatar = 2;
-        else if (stage == 2) enemy.avatar = 1 + avatar(1);
-        else if (stage < 6) enemy.avatar = 1 + avatar(2);
-        else {
-            // 第七关起逐步提高 Claude 的出现概率，最后一关不生成 Grok（保留 Claude、GPT 与 Gemini）。
-            static std::mt19937 typeRng(std::random_device{}());
-            const int chance = 40 + (stage - 6) * 5;
-            const int roll = std::uniform_int_distribution<int>(0, 99)(typeRng);
-            if (roll < chance) enemy.avatar = 0;
-            else if (stage == 14) enemy.avatar = avatar(1) == 0 ? 1 : 3;
-            else enemy.avatar = 1 + avatar(2);
-            if (stage == 14 && !finalGptAssigned) { enemy.avatar = 1; finalGptAssigned = true; }
+        enemy.avatar = rollStageAvatar(stage, finalGptAssigned);
+    }
+}
+
+// 判断机关包围盒是否关联某块台面（与 limitPlatformHazards 和测试复核保持完全一致的空间窗口）。
+bool nearPlatformSurface(const Rect& surface, const Rect& hazard) {
+    return hazard.right() > surface.x && hazard.x < surface.right() &&
+        hazard.bottom() >= surface.y - 300.0f && hazard.y <= surface.bottom() + 4.0f;
+}
+
+// 统计某块主路平台当前已占用的危险机关名额（上限 2），用于判断纯净度及末段补机关时不超预算。
+int countPlatformHazardSlots(const Level& level, std::size_t platformIndex) {
+    if (platformIndex >= level.platforms.size()) return 0;
+    const Rect& p = level.platforms[platformIndex];
+    const auto groups = SpikeActivity::tutorial(level.spikes);
+    int total = 0;
+    for (const auto& group : groups.traps) {
+        bool present = false;
+        for (auto idx : group.indices) {
+            if (level.spikes[idx].w <= 0) continue;
+            present |= nearPlatformSurface(p, level.spikes[idx]);
+            for (const auto& trap : level.overheadTraps)
+                if (trap.style == TrapStyle::Crusher && trap.linkedSpike == idx && trap.body.w > 0)
+                    present |= nearPlatformSurface(p, trap.body);
+        }
+        total += present ? 1 : 0;
+    }
+    for (const auto& trap : level.overheadTraps)
+        if (trap.style == TrapStyle::Ceiling && trap.body.w > 0) total += nearPlatformSurface(p, trap.body) ? 1 : 0;
+    for (const auto& saw : level.saws)
+        if (saw.body.w > 0)
+            total += nearPlatformSurface(p, {saw.originX - saw.range, saw.body.y, saw.body.w + 2.0f * saw.range, saw.body.h}) ? 1 : 0;
+    auto countList = [&](const auto& items) {
+        for (const auto& item : items)
+            if (item.body.w > 0) total += nearPlatformSurface(p, item.body) ? 1 : 0;
+    };
+    countList(level.lasers);
+    countList(level.cannons);
+    countList(level.fists);
+    countList(level.fallingSpikes);
+    return total;
+}
+
+// 判断新增一个机关包围盒后，是否会让任何主路平台或高路平台超过单台 2 机关的预算（断桥预算为 0）。
+bool fitsHazardBudgetEverywhere(const Level& level, const Rect& candidateFootprint) {
+    for (std::size_t i = 0; i < level.platforms.size(); ++i) {
+        if (!nearPlatformSurface(level.platforms[i], candidateFootprint)) continue;
+        if (isFragileIndex(level, i) || countPlatformHazardSlots(level, i) >= 2) return false;
+    }
+    for (const auto& sky : level.skyPlatforms) {
+        if (!nearPlatformSurface(sky.body, candidateFootprint)) continue;
+        int skyCount = 0;
+        for (const auto& fs : level.fallingSpikes)
+            if (fs.body.w > 0 && nearPlatformSurface(sky.body, fs.body)) ++skyCount;
+        for (const auto& trap : level.overheadTraps)
+            if (trap.style == TrapStyle::Ceiling && trap.body.w > 0 && nearPlatformSurface(sky.body, trap.body)) ++skyCount;
+        if (skyCount >= 2) return false;
+    }
+    return true;
+}
+
+// 判断某块主路平台上是否已有巡逻敌人（含完整巡逻往返区间），有敌人的平台不立存档旗帜。
+bool platformHasEnemy(const Level& level, std::size_t platformIndex) {
+    if (platformIndex >= level.platforms.size()) return false;
+    const Rect& p = level.platforms[platformIndex];
+    for (const auto& enemy : level.enemies) {
+        if (!enemy.alive || enemy.body.w <= 0) continue;
+        const float left = std::min(enemy.left, enemy.body.x);
+        const float right = std::max(enemy.right + enemy.body.w, enemy.body.right());
+        if (right > p.x && left < p.right() && enemy.body.bottom() >= p.y - 36.0f && enemy.body.y <= p.bottom() + 4.0f)
+            return true;
+    }
+    return false;
+}
+
+// 在候选实体平台上寻找无重叠机关/敌人的安全旗帜横坐标：避开伸缩刺随机触发圈、落刺下落柱、锯轮扫掠区与各类贴地机关。
+bool findSafeFlagX(const Level& level, std::size_t platformIndex, float preferredX, float minAllowedX, float maxAllowedX, float& outX) {
+    if (platformIndex + 1 >= level.platforms.size()) return false;
+    if (isFragileIndex(level, platformIndex) || platformHasEnemy(level, platformIndex)) return false;
+    const Rect& p = level.platforms[platformIndex];
+    const float low = std::max(p.x + 10.0f, minAllowedX);
+    const float high = std::min(p.right() - 34.0f, maxAllowedX);
+    if (low > high) return false;
+
+    auto spotSafe = [&](float fx) {
+        const Rect flag{fx, p.y - 44.0f, 24.0f, 44.0f};
+        // 伸缩地刺最大随机触发半径为 15 像素，留出 20 像素安全余量保证重生不诱发尖刺。
+        const Rect spikeGuard{fx - 20.0f, p.y - 152.0f, 64.0f, 152.0f};
+        for (const auto& spike : level.spikes)
+            if (spike.w > 0 && overlaps(spikeGuard, spike)) return false;
+        for (const auto& laser : level.lasers)
+            if (laser.body.w > 0 && overlaps({fx - 8.0f, flag.y, 40.0f, flag.h}, laser.body)) return false;
+        for (const auto& cannon : level.cannons)
+            if (cannon.body.w > 0 && overlaps({fx - 12.0f, flag.y, 48.0f, flag.h}, cannon.body)) return false;
+        for (const auto& fist : level.fists)
+            if (fist.body.w > 0 && overlaps({fx - 6.0f, p.y - 32.0f, 36.0f, 36.0f}, fist.body)) return false;
+        for (const auto& saw : level.saws) {
+            if (saw.body.w <= 0) continue;
+            const Rect swept{saw.originX - saw.range - 4.0f, saw.body.y - 4.0f,
+                saw.body.w + 2.0f * saw.range + 8.0f, saw.body.h + 8.0f};
+            if (overlaps(flag, swept)) return false;
+        }
+        for (const auto& trap : level.overheadTraps) {
+            if (trap.body.w <= 0) continue;
+            const float h = trap.style == TrapStyle::Crusher ? std::max(trap.body.h, trap.extendedHeight) : trap.body.h;
+            if (overlaps(flag, {trap.body.x - 4.0f, trap.body.y, trap.body.w + 8.0f, h})) return false;
+        }
+        // 落刺严格垂直下落，避开其垂直下落轨迹并留出 8 像素横向余量即可保证站在旗帜处绝不会被砸中。
+        constexpr float FallMargin = 8.0f;
+        for (const auto& fs : level.fallingSpikes) {
+            if (fs.body.w <= 0) continue;
+            const float dropH = std::max(fs.body.h, p.y - fs.homeY);
+            if (overlaps(flag, {fs.body.x - FallMargin, fs.homeY, fs.body.w + 2.0f * FallMargin, dropH})) return false;
+        }
+        for (const auto& enemy : level.enemies)
+            if (enemy.alive && enemy.body.w > 0 && overlaps({fx - 8.0f, flag.y, 40.0f, flag.h}, enemy.body)) return false;
+        return true;
+    };
+
+    const float clamped = std::clamp(preferredX, low, high);
+    if (spotSafe(clamped)) { outX = clamped; return true; }
+    float bestX = low;
+    float bestDist = 1.0e9f;
+    bool found = false;
+    for (float fx = low; fx <= high + 0.01f; fx += 4.0f) {
+        const float candidate = std::min(fx, high);
+        if (!spotSafe(candidate)) continue;
+        const float dist = std::abs(candidate - preferredX);
+        if (dist < bestDist) { bestDist = dist; bestX = candidate; found = true; }
+    }
+    if (found) outX = bestX;
+    return found;
+}
+
+// 危险权重条目：记录每个平台、机关与巡逻敌人的中心横坐标及分值，用于计算累计危险比例。
+struct DangerNode {
+    float x;
+    int score;
+    int platformOwner; // 平台自身条目记为对应下标，机关与敌人记为 -1
+};
+
+// 汇总全关危险权重：实体平台 1 分，断桥 2 分，每个危险机关 +3 分，普通巡逻怪 +3 分，Claude 敌人 +5 分。
+std::vector<DangerNode> collectDangerNodes(const Level& level) {
+    std::vector<DangerNode> nodes;
+    for (std::size_t i = 0; i < level.platforms.size(); ++i) {
+        const Rect& p = level.platforms[i];
+        nodes.push_back({p.x + p.w * 0.5f, isFragileIndex(level, i) ? 2 : 1, static_cast<int>(i)});
+    }
+    const auto groups = SpikeActivity::tutorial(level.spikes);
+    for (const auto& group : groups.traps) {
+        float left = 1.0e9f, right = -1.0e9f;
+        bool valid = false;
+        for (auto idx : group.indices) {
+            if (level.spikes[idx].w <= 0) continue;
+            left = std::min(left, level.spikes[idx].x);
+            right = std::max(right, level.spikes[idx].right());
+            valid = true;
+            for (const auto& trap : level.overheadTraps) {
+                if (trap.style == TrapStyle::Crusher && trap.linkedSpike == idx && trap.body.w > 0) {
+                    left = std::min(left, trap.body.x);
+                    right = std::max(right, trap.body.right());
+                }
+            }
+        }
+        if (valid) nodes.push_back({(left + right) * 0.5f, 3, -1});
+    }
+    for (const auto& trap : level.overheadTraps)
+        if (trap.style == TrapStyle::Ceiling && trap.body.w > 0)
+            nodes.push_back({trap.body.x + trap.body.w * 0.5f, 3, -1});
+    for (const auto& laser : level.lasers)
+        if (laser.body.w > 0) nodes.push_back({laser.body.x + laser.body.w * 0.5f, 3, -1});
+    for (const auto& saw : level.saws)
+        if (saw.body.w > 0) nodes.push_back({saw.originX + saw.body.w * 0.5f, 3, -1});
+    for (const auto& cannon : level.cannons)
+        if (cannon.body.w > 0) nodes.push_back({cannon.body.x + cannon.body.w * 0.5f, 3, -1});
+    for (const auto& fist : level.fists)
+        if (fist.body.w > 0) nodes.push_back({fist.body.x + fist.body.w * 0.5f, 3, -1});
+    for (const auto& fs : level.fallingSpikes)
+        if (fs.body.w > 0) nodes.push_back({fs.body.x + fs.body.w * 0.5f, 3, -1});
+    for (const auto& enemy : level.enemies) {
+        if (!enemy.alive || enemy.body.w <= 0) continue;
+        const float cx = (std::min(enemy.left, enemy.body.x) + std::max(enemy.right + enemy.body.w, enemy.body.right())) * 0.5f;
+        nodes.push_back({cx, enemy.avatar == 0 ? 5 : 3, -1});
+    }
+    return nodes;
+}
+
+// 在平台、断桥、机关与怪物全部就位后动态摆放两面存档旗帜：
+// 第一面保持在出生区安全实体平台；非 BOSS 关第二面按首旗至次旗累计危险分最接近全关总危险分的 55%～60% 选点；
+// BOSS 关第二面精准放置在 BOSS 警戒触发区（bossBody.x - 385）左侧最近且距终点至少 600 像素的安全实体平台上。
+std::size_t placeCampaignCheckpoints(Level& level) {
+    level.checkpoints.clear();
+    constexpr float WantedFirstX = 555.0f;
+    std::size_t firstPlatform = 0;
+    float firstX = level.spawnX;
+    float bestFirstDist = 1.0e9f;
+    bool foundFirst = false;
+    for (std::size_t i = 0; i + 1 < level.platforms.size(); ++i) {
+        const Rect& p = level.platforms[i];
+        if (p.x > 850.0f && foundFirst) break;
+        float candidateX = 0.0f;
+        if (!findSafeFlagX(level, i, WantedFirstX, 0.0f, level.goal.x - 600.0f, candidateX)) continue;
+        const float dist = std::abs(candidateX - WantedFirstX);
+        if (dist < bestFirstDist) {
+            bestFirstDist = dist;
+            firstPlatform = i;
+            firstX = candidateX;
+            foundFirst = true;
+        }
+    }
+    if (!foundFirst) {
+        firstPlatform = 0;
+        firstX = std::clamp(WantedFirstX, level.platforms[0].x + 10.0f, level.platforms[0].right() - 34.0f);
+    }
+    level.checkpoints.push_back({firstX, level.platforms[firstPlatform].y - 44.0f, 24.0f, 44.0f});
+
+    std::size_t secondPlatform = firstPlatform;
+    float secondX = firstX;
+    bool foundSecond = false;
+
+    if (level.boss) {
+        // BOSS 警戒触发线为 bossBody.x - 385，同时满足距终点不少于 600 像素（严格小于 goal.x - 600 兼容既有回归边界）。
+        const float bossTriggerLeft = level.bossBody.x - 385.0f - 24.0f;
+        const float maxAllowedX = std::min(bossTriggerLeft, level.goal.x - 601.0f);
+        const float minAllowedX = firstX + 450.0f;
+        for (std::size_t i = level.platforms.size() - 1; i > firstPlatform; --i) {
+            if (i + 1 >= level.platforms.size()) continue;
+            float candidateX = 0.0f;
+            if (!findSafeFlagX(level, i, maxAllowedX, minAllowedX, maxAllowedX, candidateX)) continue;
+            secondPlatform = i;
+            secondX = candidateX;
+            foundSecond = true;
+            break;
+        }
+    } else {
+        const auto nodes = collectDangerNodes(level);
+        int totalDanger = 0;
+        for (const auto& node : nodes) totalDanger += node.score;
+        totalDanger = std::max(1, totalDanger);
+
+        const float firstCenter = firstX + 12.0f;
+        const float minAllowedX = firstX + 450.0f;
+        const float maxAllowedX = level.goal.x - 360.0f;
+        float bestCost = 1.0e9f;
+
+        // 与终点所在平台之间至少间隔 3 块平台，即候选下标 i 满足 i + 5 <= platforms.size()。
+        for (std::size_t i = firstPlatform + 1; i + 5 <= level.platforms.size(); ++i) {
+            const Rect& p = level.platforms[i];
+            float candidateX = 0.0f;
+            if (!findSafeFlagX(level, i, p.x + p.w * 0.35f, minAllowedX, maxAllowedX, candidateX)) continue;
+
+            const float secondCenter = candidateX + 12.0f;
+            int segmentDanger = 0;
+            for (const auto& node : nodes) {
+                if (node.platformOwner == static_cast<int>(i)) {
+                    segmentDanger += node.score;
+                } else if (node.x > firstCenter && node.x <= secondCenter) {
+                    segmentDanger += node.score;
+                }
+            }
+            const float ratio = static_cast<float>(segmentDanger) / static_cast<float>(totalDanger);
+            const float bandDist = ratio < 0.55f ? (0.55f - ratio) : (ratio > 0.60f ? (ratio - 0.60f) : 0.0f);
+            const float midDist = std::abs(ratio - 0.575f);
+            const float cleanBonus = countPlatformHazardSlots(level, i) == 0 ? 0.0f : 0.005f;
+            const float cost = bandDist + midDist * 0.05f + cleanBonus;
+            if (cost < bestCost) {
+                bestCost = cost;
+                secondPlatform = i;
+                secondX = candidateX;
+                foundSecond = true;
+            }
         }
     }
 
+    if (foundSecond) {
+        level.checkpoints.push_back({secondX, level.platforms[secondPlatform].y - 44.0f, 24.0f, 44.0f});
+    }
+    return secondPlatform;
+}
+
+// 统计第二面旗帜右侧到终点门之间的保守有效威胁数（敌人与致命/伤害型机关，隐藏弹射拳头不充当有效威胁）。
+int countEffectiveTailThreats(const Level& level, float afterX, float beforeX) {
+    int threats = 0;
+    const auto inSpan = [&](float cx) { return cx > afterX && cx < beforeX; };
+    for (const auto& enemy : level.enemies) {
+        if (!enemy.alive || enemy.body.w <= 0) continue;
+        if (inSpan(enemy.body.x + enemy.body.w * 0.5f)) ++threats;
+    }
+    const auto groups = SpikeActivity::tutorial(level.spikes);
+    for (const auto& group : groups.traps) {
+        float left = 1.0e9f, right = -1.0e9f;
+        bool valid = false;
+        for (auto idx : group.indices) {
+            if (level.spikes[idx].w <= 0) continue;
+            left = std::min(left, level.spikes[idx].x);
+            right = std::max(right, level.spikes[idx].right());
+            valid = true;
+        }
+        if (valid && inSpan((left + right) * 0.5f)) ++threats;
+    }
+    for (const auto& laser : level.lasers)
+        if (laser.body.w > 0 && inSpan(laser.body.x + laser.body.w * 0.5f)) ++threats;
+    for (const auto& saw : level.saws)
+        if (saw.body.w > 0 && inSpan(saw.originX + saw.body.w * 0.5f)) ++threats;
+    for (const auto& cannon : level.cannons)
+        if (cannon.body.w > 0 && inSpan(cannon.body.x + cannon.body.w * 0.5f)) ++threats;
+    for (const auto& fs : level.fallingSpikes)
+        if (fs.body.w > 0 && inSpan(fs.body.x + fs.body.w * 0.5f)) ++threats;
+    // 同平台的多枚倒挂尖刺保守合算为 1 处有效威胁，避免单组倒刺虚增计数导致末段仍偏空。
+    float lastCeilingRight = -1.0e9f;
+    for (const auto& trap : level.overheadTraps) {
+        if (trap.style != TrapStyle::Ceiling || trap.body.w <= 0) continue;
+        if (!inSpan(trap.body.x + trap.body.w * 0.5f)) continue;
+        if (trap.body.x > lastCeilingRight + 8.0f) ++threats;
+        lastCeilingRight = std::max(lastCeilingRight, trap.body.right());
+    }
+    return threats;
+}
+
+// 消除非 BOSS 关末段真空：若第二面旗帜到终点门之间的有效威胁不足 2 个，
+// 自动在第二面旗帜之后、终点之前的非断桥实体平台上补充 1～2 个巡逻怪或本关适配机关（不与旗帜同台、单台最多 2 机关）。
+void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform) {
+    if (level.boss || level.checkpoints.size() < 2) return;
+    const float afterX = level.checkpoints[1].right();
+    const float beforeX = level.goal.x;
+    bool dummyGpt = true;
+
+    while (countEffectiveTailThreats(level, afterX, beforeX) < 2) {
+        bool added = false;
+        // 优先在旗帜之后、无旗帜且无敌人的安全实体平台上补充巡逻怪，贴合原有战斗密度且不挤占机关预算。
+        for (std::size_t idx = secondFlagPlatform + 1; idx + 1 < level.platforms.size(); ++idx) {
+            if (isFragileIndex(level, idx) || holdsCampaignFlag(level, level.platforms[idx])) continue;
+            const Rect& p = level.platforms[idx];
+            if (p.w < 96.0f || p.right() > level.goal.x - 180.0f) continue;
+            if (platformHasEnemy(level, idx)) continue;
+            addPatrol(level, idx, hazardOffset(level, idx, 0.55f));
+            level.enemies.back().avatar = rollStageAvatar(stage, dummyGpt);
+            added = true;
+            break;
+        }
+        if (added) continue;
+
+        // 若所有候选平台均已有巡逻怪或偏窄，则在未满 2 机关预算的安全实体平台上补 1 处适配机关。
+        for (std::size_t idx = secondFlagPlatform + 1; idx + 1 < level.platforms.size(); ++idx) {
+            if (isFragileIndex(level, idx) || holdsCampaignFlag(level, level.platforms[idx])) continue;
+            const Rect& p = level.platforms[idx];
+            if (p.right() > level.goal.x - 180.0f || countPlatformHazardSlots(level, idx) >= 2) continue;
+            if (stage == 0 || stage == 11) {
+                const float offset = hazardOffset(level, idx, 0.55f);
+                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 24.0f, 48.0f, 24.0f})) continue;
+                addSpikePair(level, idx, offset, 120);
+            } else if (stage == 5) {
+                const float offset = std::max(64.0f, p.w - 44.0f);
+                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 24.0f, 24.0f, 24.0f})) continue;
+                addCannon(level, idx, offset, 2.6f);
+            } else {
+                const float offset = hazardOffset(level, idx, 0.5f);
+                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 120.0f, 10.0f, 120.0f})) continue;
+                addLaser(level, idx, offset, 3.4f, 1.0f, 0.8f);
+            }
+            added = true;
+            break;
+        }
+        if (!added) break;
+    }
 }
 }
 
@@ -818,36 +1199,11 @@ Level Level::campaign(int index) {
             arenaIndex + 1 < result.platforms.size(); ++arenaIndex)
             result.platforms[arenaIndex].y = result.platforms.back().y;
     }
-    // 第四步：每关两面旗帜——一面在出生区，一面接近终点前；BOSS 关的第二面提前收在竞技场之前。
-    // 先清掉教学关自带的那面旗帜，再按本关地形重新选点。
+    // 第四步：先清空教学关默认旗帜，依次铺设开局与扩展段机关、补充巡逻敌人、分配形象，
+    // 再执行单平台最多 2 机关限额裁剪与断桥清理；终焉关的守门 Claude 一并在此阶段就位。
     result.checkpoints.clear();
-    const float flagStart = 555.0f;
-    const float flagEnd = result.goal.x - (result.boss ? 900.0f : 600.0f);
-    const float flagSpan = std::max(0.0f, flagEnd - flagStart);
-    for (int slot = 0; slot < 2; ++slot) {
-        // 两面旗帜把可用区间二等分：0 号在起点，1 号在终点前。
-        const float wanted = flagStart + flagSpan * slot;
-        // 旗帜要立在实地平台上：跳过会坍塌的平台，找离目标最近的稳定平台顶面。
-        const Rect* surface = nullptr;
-        float bestDistance = 1.0e9f;
-        for (std::size_t i = 0; i < result.platforms.size(); ++i) {
-            bool fragile = false;
-            for (const auto& piece : result.fragile) if (piece.index == i) fragile = true;
-            if (fragile) continue;
-            const Rect& platform = result.platforms[i];
-            const float distance = wanted < platform.x ? platform.x - wanted : (wanted > platform.right() ? wanted - platform.right() : 0.0f);
-            if (distance < bestDistance) { bestDistance = distance; surface = &platform; }
-        }
-        if (!surface) continue;
-        const float x = std::clamp(wanted, surface->x + 10.0f, surface->right() - 34.0f);
-        result.checkpoints.push_back({x, surface->y - 44.0f, 24, 44});
-    }
-    // 第五步：旗帜定好再放机关，贴地机关会自动避开重生点，玩家重生时不会直接站在危险物里。
-    // 难度档（1~5）由关卡序号推出，后段关卡在招牌机关之外还会追加一层压力。
     addBaseHazards(result, stage, difficulty);
     addCampaignHazards(result, stage, difficulty, baseCount);
-    // 第六步：补足怪物数量，再统一投放心情（形象）。终焉关的守门 Claude 在投放心情之后单独加入，
-    // 保证它一定是 Claude，且站在终点门右侧与 BOSS 一起守关。
     ensureEnemyCount(result, enemyTarget);
     assignAvatars(result, stage);
     result.limitPlatformHazards(stage);
@@ -857,7 +1213,11 @@ Level Level::campaign(int index) {
         result.enemies.push_back({{result.goal.x + 100.0f, result.goal.y + result.goal.h - 28.0f, 26, 28},
             result.goal.x + 100.0f, result.goal.x + 100.0f, 0.0f, 1, true, 0});
     }
-    // 第七步：金币最后统一补齐；断桥上的金币会随桥面消失，所以直接跳过。
+    // 第五步：在地形、断桥、机关与怪物全部确定后，按动态危险权重或 BOSS 警戒线定位两面存档旗帜，
+    // 并检查非 BOSS 关第二面旗帜至终点门之间的有效威胁数，不足 2 个时自动在安全实体平台上补齐。
+    const std::size_t secondFlagPlatform = placeCampaignCheckpoints(result);
+    ensureTailThreats(result, stage, secondFlagPlatform);
+    // 第六步：金币最后统一补齐；断桥上的金币会随桥面消失，所以直接跳过。
     for (std::size_t i = 0; i < result.platforms.size(); ++i)
         if (!isFragileIndex(result, i)) addRoadCoins(result, i);
     return result;

@@ -538,15 +538,87 @@ void runExtendedTests() {
         std::string failure;
         for (int attempt = 0; attempt < 3 && !routed; ++attempt) {
         try {
-        // 每关最多两面旗帜：出生区一面、终点前一面，且不能在 BOSS 竞技场前留下重生点。
+        // 每关固定两面旗帜：出生区一面、后段动态权重（或 BOSS 警戒线左侧）一面；
+        // 非 BOSS 关还须满足距终点 >= 360px、至少间隔 3 块平台，且第二面旗帜至终点间至少有 2 个有效威胁。
         {
             World flags; flags.load(chapter);
-            require(flags.level.checkpoints.size() == 2, "Each campaign level must use at most two checkpoints");
+            require(flags.level.checkpoints.size() == 2, "Each campaign level must use two checkpoints");
             require(flags.level.checkpoints[1].x > flags.level.checkpoints[0].x, "Checkpoint flags must advance along the level");
             const float finish = flags.level.checkpoints.back().x;
-            require(finish > flags.level.checkpoints.front().x + 400.0f, "Second checkpoint must sit far enough from the first");
-            if (flags.level.boss)
+            require(finish >= flags.level.checkpoints.front().x + 450.0f, "Second checkpoint must sit at least 450px from the first");
+            // 校验两面旗帜均不与机关或巡逻敌人重叠。
+            for (const auto& flag : flags.level.checkpoints) {
+                for (const auto& spike : flags.level.spikes)
+                    if (spike.w > 0) require(!overlaps(flag, spike), "Checkpoint must not overlap floor spike");
+                for (const auto& flagLaser : flags.level.lasers)
+                    if (flagLaser.body.w > 0) require(!overlaps(flag, flagLaser.body), "Checkpoint must not overlap laser");
+                for (const auto& flagCannon : flags.level.cannons)
+                    if (flagCannon.body.w > 0) require(!overlaps(flag, flagCannon.body), "Checkpoint must not overlap cannon");
+                for (const auto& fist : flags.level.fists)
+                    if (fist.body.w > 0) require(!overlaps(flag, fist.body), "Checkpoint must not overlap spring fist");
+                for (const auto& saw : flags.level.saws)
+                    if (saw.body.w > 0) require(!overlaps(flag, {saw.originX - saw.range, saw.body.y, saw.body.w + 2.0f * saw.range, saw.body.h}),
+                        "Checkpoint must not overlap saw sweep");
+                for (const auto& trap : flags.level.overheadTraps)
+                    if (trap.body.w > 0) require(!overlaps(flag, {trap.body.x, trap.body.y, trap.body.w,
+                        trap.style == TrapStyle::Crusher ? std::max(trap.body.h, trap.extendedHeight) : trap.body.h}),
+                        "Checkpoint must not overlap overhead trap");
+                for (const auto& patrol : flags.level.enemies)
+                    if (patrol.alive && patrol.body.w > 0) require(!overlaps(flag, patrol.body), "Checkpoint must not overlap enemy");
+            }
+            if (flags.level.boss) {
                 require(finish < flags.level.goal.x - 600.0f, "Boss levels must not spawn next to the boss arena");
+                require(flags.level.checkpoints.back().right() <= flags.level.bossBody.x - 385.0f,
+                    "Boss second checkpoint must sit left of boss aggro trigger zone");
+            } else {
+                require(flags.level.goal.x - finish >= 360.0f, "Non-boss second checkpoint must keep at least 360px before goal");
+                std::size_t secondDeck = flags.level.platforms.size();
+                const Rect& secondFlag = flags.level.checkpoints.back();
+                for (std::size_t pIdx = 0; pIdx < flags.level.platforms.size(); ++pIdx) {
+                    const Rect& deck = flags.level.platforms[pIdx];
+                    if (secondFlag.x >= deck.x && secondFlag.right() <= deck.right() && std::abs(secondFlag.bottom() - deck.y) < 1.0f) {
+                        secondDeck = pIdx;
+                        break;
+                    }
+                }
+                require(secondDeck + 5 <= flags.level.platforms.size(),
+                    "Non-boss second checkpoint must leave at least three platforms before the goal platform");
+                // 统计第二面旗帜到终点门之间的有效威胁（巡逻敌人或致命/伤害型危险机关），确保末段不出现真空区。
+                const float afterFlagX = secondFlag.right();
+                const float beforeGoalX = flags.level.goal.x;
+                const auto inTail = [&](float cx) { return cx > afterFlagX && cx < beforeGoalX; };
+                int tailThreats = 0;
+                for (const auto& patrol : flags.level.enemies)
+                    if (patrol.alive && patrol.body.w > 0 && inTail(patrol.body.x + patrol.body.w * 0.5f)) ++tailThreats;
+                const auto spikeGroups = SpikeActivity::tutorial(flags.level.spikes);
+                for (const auto& grp : spikeGroups.traps) {
+                    float left = 1.0e9f, right = -1.0e9f;
+                    bool valid = false;
+                    for (auto idx : grp.indices) {
+                        if (flags.level.spikes[idx].w <= 0) continue;
+                        left = std::min(left, flags.level.spikes[idx].x);
+                        right = std::max(right, flags.level.spikes[idx].right());
+                        valid = true;
+                    }
+                    if (valid && inTail((left + right) * 0.5f)) ++tailThreats;
+                }
+                for (const auto& beam : flags.level.lasers)
+                    if (beam.body.w > 0 && inTail(beam.body.x + beam.body.w * 0.5f)) ++tailThreats;
+                for (const auto& blade : flags.level.saws)
+                    if (blade.body.w > 0 && inTail(blade.originX + blade.body.w * 0.5f)) ++tailThreats;
+                for (const auto& turret : flags.level.cannons)
+                    if (turret.body.w > 0 && inTail(turret.body.x + turret.body.w * 0.5f)) ++tailThreats;
+                for (const auto& falling : flags.level.fallingSpikes)
+                    if (falling.body.w > 0 && inTail(falling.body.x + falling.body.w * 0.5f)) ++tailThreats;
+                float lastCeilingRight = -1.0e9f;
+                for (const auto& trap : flags.level.overheadTraps) {
+                    if (trap.style != TrapStyle::Ceiling || trap.body.w <= 0) continue;
+                    if (!inTail(trap.body.x + trap.body.w * 0.5f)) continue;
+                    if (trap.body.x > lastCeilingRight + 8.0f) ++tailThreats;
+                    lastCeilingRight = std::max(lastCeilingRight, trap.body.right());
+                }
+                require(tailThreats >= 2, "Non-boss levels must keep at least two effective threats between the second checkpoint and the goal");
+            }
             // 十五关各有独立关名，第六关起不再沿用前五关的循环命名。
             if (chapter == 0) {
                 std::vector<std::wstring> titles;
