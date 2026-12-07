@@ -83,32 +83,66 @@ src/World.cpp
 --------------------------------
 src/LevelDesign.cpp
   - Level::campaign(index)：按关卡号生成整关。
-    1) tutorial() 基础路线
-    2) 前五关的机制套件（断桥、巡逻敌人、定时激光、BOSS 热身）
-    3) applyEarlyLayout()：按 EarlyLift 表把第 2–9 块基础平台整体抬高或压低（开局起伏）
-    4) buildAdventureRoute()：星羽支线（高路平台、弹簧、落刺、星羽）
-    5) buildCampaignExpansion()：按 StageLayout 表铺设扩展段（每关不同间距/宽度/高度）
-    6) 终点、BOSS 站位与 BOSS 门（bossGate）
-    7) 两面存档旗帜（按距离均匀分布，避开会坍塌的平台）
-    8) addCampaignHazards()：按关卡表摆放这关独有的机关组合（跳过断桥平台）
-    9) sanitizeFragile()：断桥桥面上清空怪物/机关/金币/旗帜，终点平台必须是实体
-   10) 敌人形象投放（第 1–2 关只有 Grok，第 3 关起 GPT，第 7 关起 Claude）
+    1) tutorial() 基础路线（十块平台与教学基准机关）
+    2) 清空教学关机关，套用本关身份卡 StageSpec：难度档、断桥位，并把第 3 块起的
+       开局平台整段换成该关的台阶表（buildBaseLayout(result, spec, stage)），
+       只保留第 0 块出生台，第一块落脚板也由表决定
+    3) buildAdventureRoute()：星羽支线（高路平台、弹簧、落刺、星羽）
+    4) buildCampaignExpansion()：按身份卡铺扩展段（每关不同间距/宽度/高度/段数），
+       首块高度会夹到开局段末块附近，保证接得上
+    5) 终点、BOSS 站位与 BOSS 门（bossGate）
+    6) 两面存档旗帜（按距离均匀分布，避开会坍塌的平台）
+    7) addBaseHazards()：开局段的招牌机关（机关偏移一律走 hazardOffset()，按平台
+       宽度比例算，避开左侧落点区）
+    8) addCampaignHazards(..., first)：扩展段的招牌机关，first = 开局段实际块数
+       （跳过断桥平台与旗帜平台）
+    9) ensureEnemyCount() 补足怪物，再 assignAvatars() 投放形象
+   10) sanitizeFragile()：断桥桥面上清空怪物/机关/金币/旗帜，终点平台必须是实体
    11) 终焉关（第 15 关）在终点门旁放静止 Claude，持续甩封禁图片
    12) 统一给所有平台补金币（跳过断桥）
 
-  - 关键表：
-      Layouts[15]：每关的平台间距(gaps)、宽度(widths)、六段高度循环(heights)。
-      修改某关地形，改对应的 Layouts 行即可；heights 是绝对 Y 坐标，
-      相邻两段高差不超过 80 像素才能保证二段跳可达。
-      EarlyLift[15][8]：第 2–9 块基础平台的抬升量（负值向上、正值向下），
-      相邻差 ≤50，最终高度钳制在 260–520；改“每关一开始怎么起伏”改这张表。
-      themes[15]：每关主题配色（0–4 循环，无尽模式用 5）。
-      names[15]：十五关关名。
+  - 关键表 StageSpec Stages[15]：每关一张身份卡。
+      name / tagline / hint：关名后缀、选关页一句话玩法、关卡内底部提示；
+        levelInfo(chapter) 对外提供这三项，Menu.cpp 与 Game.cpp 都调用它。
+      theme：背景主题 0–4（无尽模式用 5）。
+      gaps[3] / widths[3] / heights[6] / count：扩展段间距、宽度、高度循环与段数。
+        heights 是绝对 Y 坐标，相邻两段高差不超过 70 像素；width 建议不超过 250，
+        因为回归脚本一次起跳（含二段跳）大约只能覆盖 330 像素。
+      steps / stepCount：开局台阶表（struct BaseStep { gap, y, width }），每关一张，
+        决定第 1 块之后每一块平台“往前跳多远、升高多少、站多宽”。十五关的形态完全
+        不同（二段跳断口 + 窄残柱、云上高台平原、高低交替窄柱、竞技场宽跑道、无落差长桥、
+        窄阶登高、双山脊、中间小山、V 形深谷、八级连续登高、下坠残梯、宽窄交替、
+        沉入井底、大起大落），开局块数 8–12 块不等，第 1 关填 nullptr 沿用教学关。
+        表的前两项固定是第一块、第二块落脚板：十五关的第一跳距离（115–205 像素）、
+        抬升（22–112 像素）和落脚面宽窄（78–150 像素）都不一样；第二块必须盖住
+        x≈560–660，星羽支线从高路右沿跳下来正好落在这一段（第一块右沿因此要收在
+        ≤560，第二块起步也要 ≤560）。
+        第一跳全部是“必须二段跳”的门槛，但刻意分成三种语言、三关一组轮换：
+          平断口  同高跨 178–205 像素            第 2、5、8、10、12 关
+          斜跳    跨 145–160 同时抬升 66–80      第 3、6、9、13 关
+          纵跳    抬升 106–112（单跳只有 94）    第 4、7、11、14、15 关
+        两条硬约束：间距 ≤ 205、上升 ≤ 62（单跳约 94 高、163 宽，二段跳约 188 高、
+        290 宽），否则只按“右 + 跳”的回归脚本会卡住。buildBaseLayout() 会把高度
+        夹在 240–528。stepCount 一律用 static_cast<int>(std::size(StepsX)) 取，
+        别再手写数字——手写时漏改过一次，越界读到垃圾平台。
 
-  - 断桥规则（isFragileIndex / sanitizeFragile / snapBaseProps）：
-      断桥（fragile）是踩上去会塌的平台；终点平台与它前后两段不允许是断桥，
+      注：机关索引按平台绝对下标写（0 是出生台，1、2 就是前两块落脚板），
+      表格行数变化时下标会跟着变；只有第 0 块出生台永远保持教学关位置。
+      fragileBase：断桥位掩码（第 i 位为 1 表示第 i 块平台会坍塌）。
+      groundTrigger：落刺是否允许在平台正上方触发（只有“头顶威胁”类关卡打开）。
+      难度档：levelDifficulty(chapter) 返回 1–5（选关页关名后显示星级）；第 12 关起
+        在招牌机关之外追加额外光柱，第 15 关再补一排倒挂尖刺；怪物数量按 6→12 只递增。
+
+  - 机关摆放助手（匿名命名空间内，参数统一是“平台序号 + 相对平台左端的偏移”）：
+      addSpikePair / addCeilingGroup / addFallingSpike / addLaser / addSaw /
+      addCannon / addFist / addPatrol。
+      贴地机关（地刺、拳头、巡逻者、炮台）必须避开平台左端约 60–110 像素的落点区：
+      回归脚本从平台左端起跳后大约在 +30~40 处落地，机关贴得太近会让脚本一落地就
+      被伸长尖刺或拳头顶死（实测第 7 关拳头偏移 50 时路线直接卡死）。
+
+  - 断桥规则（isFragileIndex / sanitizeFragile）：
+      断桥是踩上去会塌的平台；承载终点门的最后一块平台不允许是断桥，
       桥面上也不能站怪物、放激光/锯轮/炮台/拳头/落刺/金币或插旗帜。
-      调整平台高度后 snapBaseProps 会把原有机关重新吸附到新平台顶面。
 
   - extendEndless()：无尽模式按深度不断向右生成平台、尖刺、七类机关，
     第 30 段之后可能出现 Claude；越深机关越密，主题每八段切换。
@@ -234,14 +268,26 @@ build\ 目录（不提交到仓库）存放发布辅助脚本：
 
 十一、常见修改指引
 ------------------
-1. 改某关地形高低/间距：src/LevelDesign.cpp 的 Layouts[关号-1]。
-2. 改每关一开始的起伏（可往上爬）：早段平台高度改 EarlyLift[关号-1]，
-   相邻差不要超过 50 像素（超过二段跳就上不去）。
-3. 改某关机关组合：src/LevelDesign.cpp 的 addCampaignHazards() 里对应 case；
-   注意循环会自动跳过断桥平台，不要手动往 fragile 上放东西。
-4. 改关卡名称/主题：src/LevelDesign.cpp 的 names[] 与 themes[]。
-5. 改 BOSS 站位或是否必须击杀：src/LevelDesign.cpp 里 bossBody / bossGate 的赋值。
-6. 改敌人出现规则：src/LevelDesign.cpp 的随机投放与 endlessAvatar()。
+1. 改某关地形：src/LevelDesign.cpp 的 Stages[关号-1]（gaps/widths/heights/count）；
+   相邻高差不超过 70 像素，平台宽度建议不超过 250（回归脚本一跳约覆盖 330 像素）。
+2. 改每关开局的地形：同一行的 steps/stepCount 指向该关自己的 BaseStep 表
+   （StepsBreak、StepsPlateau……）。每一行是 { 间距, 顶面高度, 宽度 }，从第 1 块
+   落脚板开始逐块往后排（第 0 块出生台不写表）；间距不要超过 205、上升不要超过 62，
+   否则只按右键加起跳的回归脚本会卡住。前两行固定是第一块和第二块落脚板：改动它们是
+   允许的（十五关第一跳各不相同就靠这个），只要第二块仍然盖住 x≈560–660、第一块右沿
+   和它自己的起步都收在 ≤560，星羽支线从高路跳下来的落点就不会掉空。第一跳必须是
+   “二段跳门槛”（同高跨 >163，或抬升 >94），现在三关一组轮换用平断口 / 斜跳 / 纵跳
+   三种写法；自测里有一条逐关真跑物理的断言盯着它（单跳过不去、二段跳过得去）。这类
+   断口后面紧跟的落脚板不要做成断桥，跳上来立刻塌太苛刻。要换一整种开局形态，直接
+   重写这张表即可，平台块数也可以一起改（8 到 12 块都行），stepCount 记得用
+   static_cast<int>(std::size(表名))。
+3. 改某关机关：addBaseHazards()（开局段）与 addCampaignHazards()（扩展段，起点由
+   campaign() 现算后传入）；两者都收 difficulty 参数；横向偏移一律用 hazardOffset()
+   按平台宽度的比例算，它会把机关夹进安全区间，不会压住左侧落点；断桥平台整段跳过。
+4. 改关名 / 一句话玩法 / 底部提示：Stages 行的 name/tagline/hint 与 levelInfo() 表；
+   选关页和关卡内 HUD 读同一份文案，不用改界面代码。
+5. 改 BOSS 站位或是否必须击杀：Level::campaign() 里 bossBody / bossGate 的赋值。
+6. 改敌人数量与形象：ensureEnemyCount() 的目标数与 assignAvatars()。
 7. 改敌人数值（弹速、间隔、眩晕）：src/Combat.cpp 的 updateCombat()。
 8. 改玩家血量/跳跃/速度：src/World.h 的常量与 src/AdventureMechanics.cpp 的跳跃初速。
 9. 改存档位置或版本：src/PlayerSystem.cpp 的 candidateDirectories() 与 save()。

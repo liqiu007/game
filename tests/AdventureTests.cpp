@@ -108,7 +108,8 @@ void runAdventureTests() {
             if (route.player.grounded && route.player.standingSky == -1) break;
         }
         ensure(!route.dead && route.player.grounded && std::abs(route.player.body.bottom() - landing) < 0.1f,
-            "Feather route must rejoin the main checkpoint platform safely");
+            ("Feather route must rejoin the main checkpoint platform safely: chapter=" + std::to_string(chapter + 1) +
+            " x=" + std::to_string(route.player.body.x) + " bottom=" + std::to_string(route.player.body.bottom())).c_str());
         const int score = route.scoring.total(); ensure(score >= 500, "Feather must grant 500 points");
         route.die(L"test"); route.respawn();
         ensure(route.level.feathers[0].collected && route.scoring.total() == score - 100, "Respawn must preserve feather and deduct 100 points");

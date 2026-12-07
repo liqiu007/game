@@ -370,26 +370,62 @@ void runExtendedTests() {
     require(menu.activate() == MenuAction::Start && menu.chosenLevel == 4 && !menu.endlessMode, "Campaign selection must select the boss chapter");
     account.unlocked = oldUnlocked;
     // 第二组：断桥踩踏后自动坍塌，重生恢复；锯轮碰撞致命。
-    World bridge; bridge.load(1); bridge.player.body = {365, 462, 24, 28};
+    // 断桥落在哪一块逐关不同（第 2 关刻意不把断口后的落脚板做成脆板），
+    // 所以直接取 fragile 表里的第一块，再去 platforms 里查它的实际位置。
+    World bridge; bridge.load(1);
+    const std::size_t fragileIndex = bridge.level.fragile.front().index;
+    const Rect firstBoard = bridge.level.platforms[fragileIndex];
+    bridge.player.body = {firstBoard.x + 25, firstBoard.y - 28, 24, 28};
     steps(bridge, 90);
-    require(bridge.level.fragile[0].collapsed && bridge.player.body.y > 462, "Fragile bridge must collapse and let player fall");
+    require(bridge.level.fragile[0].collapsed && bridge.player.body.y > firstBoard.y - 28, "Fragile bridge must collapse and let player fall");
     bridge.die(L"验证断桥重生"); bridge.respawn();
     require(!bridge.level.fragile[0].collapsed, "Respawn must restore fragile platforms");
     bridge.health = 1; bridge.player.body = bridge.level.saws[0].body;
     steps(bridge, 1);
     require(bridge.dead, "Moving saw must be lethal");
+    // 第二关出门那道断口是“必须二段跳”的门槛：单跳够不到对面，补一次 W 才落得上。
+    // 这里真的跑一遍物理，而不是只看数字，保证手感门槛没被后续调整改回去。
+    // 每一关的开局都要“单跳跃不过去、二段跳能过去”，而不是只看表里的数字。
+    for (int chapter = 1; chapter < 15; ++chapter) {
+        World probe; probe.load(chapter);
+        const Rect gateSpawn = probe.level.platforms[0];
+        const Rect gateBoard = probe.level.platforms[1];
+        auto runGap = [chapter](const float startX, const float startY, const float boardY, const int secondJump) {
+            World w; w.load(chapter);
+            w.player.body = {startX, startY, 24, 28};
+            for (int t = 0; t < 150; ++t) {
+                w.update({false, true, t == 0 || t == secondJump, true}, FixedStep);
+                if (w.dead) return -1;
+                if (w.player.grounded && w.player.body.x > w.level.platforms[0].right())
+                    return std::abs(w.player.body.bottom() - boardY) < 0.1f ? 1 : 0;
+            }
+            return 0;
+        };
+        const float gateY = gateSpawn.y - 28.0f;
+        require(runGap(gateSpawn.right() - 40.0f, gateY, gateBoard.y, -1) != 1,
+            ("Chapter " + std::to_string(chapter + 1) + " opening must not be crossable with a single jump").c_str());
+        int doubleJumpLands = 0;
+        for (int second = 18; second <= 60 && doubleJumpLands == 0; second += 3)
+            doubleJumpLands = runGap(gateSpawn.right() - 40.0f, gateY, gateBoard.y, second) == 1 ? 1 : 0;
+        require(doubleJumpLands == 1,
+            ("Chapter " + std::to_string(chapter + 1) + " opening must be crossable with a double jump").c_str());
+    }
     // 第三组：子弹击败巡逻敌人并计分；从上方踩击也可以消灭敌人。
-    World enemy; enemy.load(2); enemy.player.body = {340, 462, 24, 28};
+    World enemy; enemy.load(2); const Rect enemyBoard = enemy.level.platforms[1];
+    enemy.player.body = {enemyBoard.x, enemyBoard.y - 28, 24, 28};
     steps(enemy, 45, {false, false, false, true});
     require(!enemy.dead && !enemy.level.enemies[0].alive && enemy.scoring.total() >= 200, "Player shots must defeat enemies and grant reward");
     enemy.restart();
-    enemy.player.body = {enemy.level.enemies[0].body.x, 433, 24, 28}; enemy.player.vy = 90;
+    enemy.player.body = {enemy.level.enemies[0].body.x, enemy.level.enemies[0].body.y - 32, 24, 28}; enemy.player.vy = 90;
     steps(enemy, 5);
     require(!enemy.dead && !enemy.level.enemies[0].alive && enemy.player.vy < 0, "Stomping must defeat enemy and bounce player");
     // 第四组：激光在亮起期致命，在熄灭期允许同一位置通过。
-    World laser; laser.load(3); laser.health = 1; laser.player.body = {430, 462, 24, 28}; steps(laser, 1);
+    World laser; laser.load(3); laser.health = 1;
+    const Rect laserBoard = laser.level.platforms[1];
+    const float laserX = laser.level.lasers[0].body.x + 2.0f;
+    laser.player.body = {laserX, laserBoard.y - 28, 24, 28}; steps(laser, 1);
     require(laser.dead, "Active laser must kill player");
-    laser.restart(); laser.elapsed = 2; laser.player.body = {430, 462, 24, 28}; steps(laser, 1);
+    laser.restart(); laser.elapsed = 2; laser.player.body = {laserX, laserBoard.y - 28, 24, 28}; steps(laser, 1);
     require(!laser.dead, "Inactive laser must allow passage");
     // 第五组：第 5、10 关的 BOSS 可以选择绕过；第 15 关必须击败 BOSS，弹幕仍可伤人。
     World optionalBoss; optionalBoss.load(4); optionalBoss.player.body = optionalBoss.level.goal; steps(optionalBoss, 1);
@@ -596,8 +632,13 @@ void runExtendedTests() {
         route.level.cannons.clear();
         route.level.lasers.clear();
         baitNearby(route);
-        for (float target : {365.0f, 555.0f, 780.0f, 970.0f, 1180.0f, 1410.0f, 1640.0f, 1870.0f, 2080.0f}) {
-            if (!travelTo(route, target)) throw std::runtime_error("Campaign route blocked: chapter=" + std::to_string(chapter + 1) + ", target=" + std::to_string(static_cast<int>(target)) + ", x=" + std::to_string(route.player.body.x) + ", dead=" + std::to_string(route.dead) + ", stun=" + std::to_string(route.player.stun) + ", shots=" + std::to_string(route.projectiles.size()) + ", grounded=" + std::to_string(route.player.grounded));
+        // 关卡身份化之后每关的基座平台位置都不一样，目标点不能再写死：
+        // 取前九个基座平台的落点（平台左端 +20，与物理落点贴合，留出约 15 像素余量）。
+        std::vector<float> baseTargets;
+        for (std::size_t i = 1; i < route.level.platforms.size() && i < 10; ++i)
+            baseTargets.push_back(route.level.platforms[i].x + 20.0f);
+        for (float target : baseTargets) {
+            if (!travelTo(route, target)) throw std::runtime_error("Campaign route blocked: chapter=" + std::to_string(chapter + 1) + ", target=" + std::to_string(static_cast<int>(target)) + ", x=" + std::to_string(route.player.body.x) + ", y=" + std::to_string(route.player.body.y) + ", vy=" + std::to_string(route.player.vy) + ", dead=" + std::to_string(route.dead) + ", stun=" + std::to_string(route.player.stun) + ", shots=" + std::to_string(route.projectiles.size()) + ", grounded=" + std::to_string(route.player.grounded));
         }
         if (chapter == 14) {
             // 先移除守在门口的 Claude（它的站位与持续封禁由第五组用例单独验证），只验证 BOSS 门。

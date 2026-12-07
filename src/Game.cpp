@@ -707,9 +707,7 @@ void Game::render() const {
     }
     if (menu.settings.showHints)
         label(32, 590, world.endless ? L"W 短按小跳 / 长按高跳；S 快落，J 射击。" :
-            (world.chapter == 1 ? L"裂纹桥面踩踏后会坍塌，及时起跳；避开移动锯轮。" :
-            (world.chapter == 3 && !world.endless ? L"激光亮起时致命，虚线时可通行。观察节奏再出发。" :
-            L"W 短按小跳 / 长按高跳；起点上方有弹簧与米饭支线。")), 18, RGB(220, 231, 237));
+            levelInfo(world.chapter).hint, 18, RGB(220, 231, 237));
     // 存档状态提示：最近一次写入失败或正在使用备用目录时直接显示，让玩家知道进度会存到哪里。
     if (account.ready) {
         if (account.lastSaveFailed)

@@ -6,6 +6,7 @@
 #include "Account.h"
 #include "CharacterRenderer.h"
 #include "StarSystem.h"
+#include "World.h"
 #pragma warning(push)
 #pragma warning(disable: 4201)
 #include <graphics.h>
@@ -244,10 +245,16 @@ void Menu::render() const {
     for (int x = 0; x < 960; x += 40) line(x, 0, x, 640);
     for (int y = 0; y < 640; y += 40) line(0, y, 960, y);
     text(64, 42, L"GAME / " + (account.nickname.empty() ? L"I WANNA" : account.nickname) + L"    金币 " + std::to_wstring(account.coins), 17, RGB(95, 213, 255));
+    // 当前关注的关卡：选关页看选中的卡片，其余页面看上次进入的关卡。
+    const int chapter = std::clamp(page == Page::Levels && selected < 15 ? selected : chosenLevel, 0, 14);
+    const LevelInfo info = levelInfo(chapter);
     const wchar_t* title = page == Page::Shop ? L"游戏商店" : page == Page::Home ? L"极限试炼" : (page == Page::Levels ? L"闯关 / 选择关卡" : (page == Page::Modes ? L"游戏模式" : L"游戏设置"));
     text(60, 86, title, 52, RGB(239, 245, 255));
+    // 选关页在标题下直接给出当前关的关名、一句话玩法与难度星级，卡片只保留序号与星数，版面不挤。
+    const std::wstring levelLine = std::to_wstring(chapter + 1) + L" 关 · " + info.name + L"    " + info.tagline +
+        L"    难度 " + std::wstring(static_cast<std::size_t>(levelDifficulty(chapter)), L'★');
     text(64, 160, page == Page::Home ? L"每一次重来，都离终点更近。" :
-        (page == Page::Levels ? L"十五关挑战，逐关解锁。选择后从该关起点开始。" :
+        (page == Page::Levels ? levelLine :
         (page == Page::Modes ? L"完成十五关挑战，或不断突破自己的极限。" : L"设置即时生效；大窗口自动适配屏幕。")), 18, RGB(153, 178, 202));
 
     // 十五关以五列三行卡片排列，锁定关卡保持灰色。
@@ -292,19 +299,14 @@ void Menu::render() const {
 
     // 绘制步骤三：右侧说明当前关卡主题或玩法，不把选关入口放回主页面。
     fill(492, 188, 900, 544, RGB(21, 32, 49));
-    // 十五关各有独立关名；主题仍按五关一轮循环，BOSS 关固定在第 5、10、15 关。
-    const wchar_t* names[]{L"小试牛刀", L"断桥危机", L"敌人来袭", L"小心激光", L"终章：BOSS战",
-        L"水平弹幕", L"隐藏拳头", L"伏击林径", L"霓虹回廊", L"熔心终局",
-        L"苍崖逐风", L"残桥悬梯", L"暗林猎场", L"光栅深井", L"终焉：封禁王座"};
-    const wchar_t* themes[]{L"青翠山谷 / 尖刺入门", L"暮色峡谷 / 断桥与锯轮", L"幽暗森林 / 巡逻敌人", L"霓虹实验室 / 定时激光", L"熔岩要塞 / BOSS 弹幕"};
-    const int chapter = std::clamp(page == Page::Levels && selected < 15 ? selected : chosenLevel, 0, 14);
-    text(520, 210, page == Page::Modes && selected == 1 ? L"无尽模式" : names[chapter], 25, RGB(239, 245, 255));
-    text(520, 250, page == Page::Modes && selected == 1 ? L"持续生成 / 距离与积分挑战" : themes[chapter % 5], 17, RGB(153, 178, 202));
+    // 关名与一句话玩法都从 LevelDesign 的关卡身份表读取，选关页和关卡内 HUD 永远同一套说法。
+    text(520, 210, page == Page::Modes && selected == 1 ? L"无尽模式" : info.name, 25, RGB(239, 245, 255));
+    text(520, 250, page == Page::Modes && selected == 1 ? L"持续生成 / 距离与积分挑战" : info.tagline, 17, RGB(153, 178, 202));
     fill(536, 432, 860, 452, RGB(52, 71, 94));
     fill(650, 304, 850, 314, RGB(52, 71, 94));
     for (int i = 0; i < 4; ++i) { spike(674 + i * 26, 432, false); spike(674 + i * 26, 314, true); }
     drawWhaleGirl(595, 385, 2.1f, 1, settings.playerPalette, 0, 0, false, 0, 0);
-    text(520, 475, L"成组伸缩 / 倒挂尖刺 / 上下夹击", 17, RGB(255, 157, 170));
+    text(520, 470, info.hint, 16, RGB(255, 157, 170));
     text(520, 508, L"观察机关，找准时机，再跳一次。", 16, RGB(153, 178, 202));
     // 绘制步骤四：给出导航规则和继续游戏的实际存续范围。
     text(64, 591, L"W / S 选择 · D / Enter 确认 · A / Esc 返回", 16, RGB(153, 178, 202));
