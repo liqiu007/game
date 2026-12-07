@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <cmath>
 
 namespace game {
 class Account;
@@ -73,6 +74,11 @@ struct Projectile { Rect body; float vx, vy, life = 3; bool hostile = false; Sho
     // 同一发的双星共用编号和中心线，颜色决定摆动方向。
     unsigned long long volley = 0;
     float centerY = 0, waveAge = 0;
+    // 实际弹道和拖尾共用同一条曲线，返回碰撞盒顶边的世界坐标。
+    float starY(float age) const {
+        const float wave = std::sin(age * (6.2831853f / GeminiStarPeriod));
+        return centerY + (accent ? -wave : wave) * GeminiStarAmplitude;
+    }
 };
 // 特殊陷阱保持世界坐标；夹击类型关联现有地面尖刺，使上下两侧同步动作。
 enum class TrapStyle { Ceiling, Crusher };

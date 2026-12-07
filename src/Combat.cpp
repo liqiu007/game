@@ -150,8 +150,7 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
         shot.body.x += shot.vx * dt; shot.body.y += shot.vy * dt; shot.life -= dt;
         if (shot.kind == ShotKind::Star && shot.volley != 0) {
             shot.waveAge += dt;
-            const float wave = std::sin(shot.waveAge * (6.2831853f / GeminiStarPeriod));
-            shot.body.y = shot.centerY + (shot.accent ? -wave : wave) * GeminiStarAmplitude;
+            shot.body.y = shot.starY(shot.waveAge);
         }
         // 大型武器弹幕碰到实体地形即消失，避免穿越整张地图封锁路线。
         if (shot.kind != ShotKind::Normal) {

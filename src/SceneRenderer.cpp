@@ -23,6 +23,30 @@ void triangle(int x, int y, int width, int height, COLORREF color) {
 void text(int x, int y, const std::wstring& value, COLORREF color) {
     settextstyle(18, 0, L"Microsoft YaHei"); settextcolor(color); outtextxy(x, y, value.c_str());
 }
+// 从星弹的当前位置沿已飞过的曲线回采，拖尾只参与绘制。
+void drawStarTrail(const Projectile& shot, float cameraX) {
+    constexpr float duration = 0.8f;
+    constexpr int segments = 32;
+    const float age = shot.waveAge;
+    const float span = std::min(age, duration);
+    if (span <= 0) return;
+    const float headX = shot.body.x + shot.body.w * 0.5f - cameraX;
+    POINT previous{};
+    for (int i = 0; i <= segments; ++i) {
+        const float lag = span * (segments - i) / segments;
+        POINT point{std::lround(headX - shot.vx * lag),
+            std::lround(shot.starY(age - lag) + shot.body.h * 0.5f)};
+        if (i > 0) {
+            const float strength = 1 - lag / duration;
+            const float light = 0.28f + strength * 0.62f;
+            setlinecolor(RGB(255 * light, (shot.accent ? 118 : 224) * light,
+                (shot.accent ? 198 : 96) * light));
+            setlinestyle(PS_SOLID, 1 + static_cast<int>(3 * strength));
+            line(previous.x, previous.y, point.x, point.y);
+        }
+        previous = point;
+    }
+}
 // 发光四芒星绘制：用于 Gemini 前摇预警和金/粉双子星弹幕。
 void drawFourPointStar(int cx, int cy, float outerR, float innerR, float angle, COLORREF fillCol, COLORREF coreCol) {
     POINT pts[8];
@@ -280,6 +304,14 @@ void drawCombatScene(const World& w) {
         box({x, enemy.body.y - 8, 5, 36}, RGB(160,105,65));
         box({x - 8, enemy.body.y - 8, enemy.axeFlash > 0 ? 34.0f : 20.0f, 18}, RGB(210,220,235));
     }
+    // 先画全体拖尾，再画弹体，交点处两颗星依然清晰。
+    LINESTYLE oldStyle;
+    getlinestyle(&oldStyle);
+    const COLORREF oldColor = getlinecolor();
+    for (const auto& shot : w.projectiles)
+        if (shot.kind == ShotKind::Star && shot.volley) drawStarTrail(shot, w.cameraX());
+    setlinestyle(&oldStyle);
+    setlinecolor(oldColor);
     for (const auto& shot : w.projectiles) {
         if (shot.kind == ShotKind::Ban) putimage(static_cast<int>(shot.body.x - w.cameraX()), static_cast<int>(shot.body.y), &banImage);
         else if (shot.kind == ShotKind::Text) {
