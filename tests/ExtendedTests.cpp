@@ -240,6 +240,14 @@ void runExtendedTests() {
         const auto& pink = gemFire.projectiles[1];
         require(gold.accent == 0 && pink.accent == 1 && gold.volley == pink.volley &&
             gold.vx == direction * 155 && pink.vx == gold.vx, "Twin star launch");
+        // 在无障碍路线验证两颗星接近五秒时仍存活，随后一起到期。
+        World flight = gemFire;
+        flight.level.platforms.clear();
+        flight.player.body.y = 0;
+        updateCombat(flight, {}, flight.player, 4.98f);
+        require(flight.projectiles.size() == 2, "Twin stars expired early");
+        updateCombat(flight, {}, flight.player, 0.02f);
+        require(flight.projectiles.empty(), "Twin stars exceeded five seconds");
         // 模拟站在实体平台上发射，四分之一周期后中缝应能容纳玩家。
         gemFire.level.platforms = {{0,228,1000,24}};
         updateCombat(gemFire, {}, gemFire.player, GeminiStarPeriod / 4 - FixedStep);

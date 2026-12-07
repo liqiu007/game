@@ -72,7 +72,7 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 const auto volley = w.nextStarVolley++;
                 for (int color = 0; color < 2; ++color) {
                     w.projectiles.push_back({{enemy.body.x + 6, centerY, 14, 14},
-                        direction * GeminiStarSpeed, 0, 3.5f, true, ShotKind::Star, L"", color, volley, centerY});
+                        direction * GeminiStarSpeed, 0, 5.0f, true, ShotKind::Star, L"", color, volley, centerY});
                 }
             }
         } else if (enemy.attackTimer >= (enemy.avatar == 0 ? (w.level.banStorm ? 0.9f : 4.0f) : 1.0f)) {
