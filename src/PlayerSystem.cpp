@@ -81,6 +81,99 @@ bool encodeNickname(const std::wstring& name, std::wstring& clean, std::wstring&
     }
     return true;
 }
+// 校验配色编号是否属于合法且已解锁的鲸鱼娘配色（0 深海蓝、1 海盐青、2 暮光紫、6 暖阳金、7 玫瑰红）。
+bool validEquippedPalette(int palette, int ownedMask) {
+    if (palette == 0 || palette == 1 || palette == 2) return true;
+    if (palette == 6) return (ownedMask & 1) != 0;
+    if (palette == 7) return (ownedMask & 2) != 0;
+    return false;
+}
+
+// 只读检索：在候选目录链中查找该编码键对应的最后一次写入存档路径，不创建任何目录或临时探测文件。
+std::filesystem::path findNewestProfileFile(const std::wstring& key, const std::vector<std::filesystem::path>& directories) {
+    std::filesystem::path newestFile;
+    std::filesystem::file_time_type newestTime = std::filesystem::file_time_type::min();
+    for (const auto& folder : directories) {
+        if (folder.empty()) continue;
+        const auto file = folder / (key + L".txt");
+        std::error_code error;
+        if (!std::filesystem::exists(file, error) || error) continue;
+        const auto stamp = std::filesystem::last_write_time(file, error);
+        if (error) continue;
+        if (newestFile.empty() || stamp > newestTime) { newestFile = file; newestTime = stamp; }
+    }
+    return newestFile;
+}
+
+// 只读解析：将磁盘存档解析并校验至 candidate，兼容版本 2～6 及可选尾部装备配色字段。
+bool parseProfileFile(const std::filesystem::path& file, Account& candidate) {
+    std::ifstream input(file);
+    int version = 0;
+    if (!(input >> version >> candidate.coins >> candidate.owned >> candidate.unlocked) ||
+        (version < 2 || version > 6) || candidate.coins < 0 || candidate.owned < 0 || candidate.owned > 3 ||
+        candidate.unlocked < 1 || candidate.unlocked > (version == 2 ? 5 : SlotCount)) return false;
+    // 版本 4 在原有账户字段之后追加养成数据；旧版本按全零养成进度兼容读取。
+    if (version >= 4) {
+        if (!(input >> candidate.riceMask >> candidate.attributePoints >>
+            candidate.speedUpgrades >> candidate.jumpUpgrades)) return false;
+        const int maxMask = (1 << SlotCount) - 1;
+        if (candidate.riceMask < 0 || candidate.riceMask > maxMask ||
+            candidate.attributePoints < 0 || candidate.speedUpgrades < 0 || candidate.jumpUpgrades < 0)
+            return false;
+        int earned = 0;
+        for (int bit = 0; bit < SlotCount; ++bit) earned += (candidate.riceMask >> bit) & 1;
+        // 当前版本只有白饭一种点数来源，因此已分配点数 + 剩余点数必须等于已领取白饭数。
+        if (candidate.attributePoints + candidate.speedUpgrades + candidate.jumpUpgrades != earned) return false;
+    }
+    // 版本 5 在养成字段后追加商店手榴弹数量；版本 4 存档没有该字段，按 0 枚兼容。
+    if (version >= 5 && (!(input >> candidate.grenades) || candidate.grenades < 0)) return false;
+    // 版本 6 保存昵称库存；旧档保留默认的零瓶。
+    if (version >= 6 && (!(input >> candidate.potions) || candidate.potions < 0 || candidate.potions > Account::PotionLimit)) return false;
+    for (int i = 0; i < (version == 2 ? 5 : SlotCount); ++i)
+        if (!(input >> candidate.bestStars[i] >> candidate.bestScores[i]) ||
+            candidate.bestStars[i] < 0 || candidate.bestStars[i] > 3 || candidate.bestScores[i] < 0) return false;
+    // 未显式保存装备配色的旧档按已购最高档商店配色回推，存在尾部配色字段时以实际装备值为准。
+    candidate.equippedPalette = (candidate.owned & 2) ? 7 : ((candidate.owned & 1) ? 6 : 0);
+    int savedPalette = -1;
+    if (input >> savedPalette) {
+        if (!validEquippedPalette(savedPalette, candidate.owned)) return false;
+        candidate.equippedPalette = savedPalette;
+    }
+    return true;
+}
+}
+
+LoginPreview Account::preview(const std::wstring& name, std::filesystem::path root) {
+    if (!root.empty()) return previewInDirectories(name, {root});
+    return previewInDirectories(name, candidateDirectories());
+}
+
+LoginPreview Account::previewInDirectories(const std::wstring& name, const std::vector<std::filesystem::path>& directories) {
+    LoginPreview result;
+    const auto first = name.find_first_not_of(L" ");
+    result.empty = (first == std::wstring::npos);
+    std::wstring clean, key;
+    if (!encodeNickname(name, clean, key)) return result;
+    result.validName = true;
+    const auto newestFile = findNewestProfileFile(key, directories);
+    if (newestFile.empty()) return result;
+
+    Account candidate;
+    candidate.nickname = clean;
+    if (!parseProfileFile(newestFile, candidate)) {
+        result.corrupted = true;
+        return result;
+    }
+    result.exists = true;
+    // unlocked 表示当前开放到的最大关号（1..15）：前 14 关通关即推高 unlocked，第 15 关通过最高星或最高分判断是否已通关。
+    const bool finalCleared = candidate.unlocked >= SlotCount && (candidate.bestStars[SlotCount - 1] > 0 || candidate.bestScores[SlotCount - 1] > 0);
+    result.clearedLevels = std::clamp(candidate.unlocked - 1, 0, SlotCount - 1) + (finalCleared ? 1 : 0);
+    int stars = 0;
+    for (int s : candidate.bestStars) stars += s;
+    result.totalStars = stars;
+    result.coins = candidate.coins;
+    result.palette = candidate.equippedPalette;
+    return result;
 }
 
 bool Account::login(const std::wstring& name, std::filesystem::path root) {
@@ -97,44 +190,8 @@ bool Account::loginInDirectories(const std::wstring& name, const std::vector<std
     // 可能把进度写到不同目录，取最新一份才不会让新解锁被旧档案覆盖回去。
     Account candidate;
     candidate.nickname = clean;
-    std::filesystem::path newestFile;
-    std::filesystem::file_time_type newestTime = std::filesystem::file_time_type::min();
-    for (const auto& folder : directories) {
-        if (folder.empty()) continue;
-        const auto file = folder / (key + L".txt");
-        std::error_code error;
-        if (!std::filesystem::exists(file, error) || error) continue;
-        const auto stamp = std::filesystem::last_write_time(file, error);
-        if (error) continue;
-        if (newestFile.empty() || stamp > newestTime) { newestFile = file; newestTime = stamp; }
-    }
-    if (!newestFile.empty()) {
-        std::ifstream input(newestFile);
-        int version = 0;
-        if (!(input >> version >> candidate.coins >> candidate.owned >> candidate.unlocked) ||
-            (version < 2 || version > 6) || candidate.coins < 0 || candidate.owned < 0 || candidate.owned > 3 ||
-            candidate.unlocked < 1 || candidate.unlocked > (version == 2 ? 5 : SlotCount)) return false;
-        // 版本 4 在原有账户字段之后追加养成数据；旧版本按全零养成进度兼容读取。
-        if (version >= 4) {
-            if (!(input >> candidate.riceMask >> candidate.attributePoints >>
-                candidate.speedUpgrades >> candidate.jumpUpgrades)) return false;
-            const int maxMask = (1 << SlotCount) - 1;
-            if (candidate.riceMask < 0 || candidate.riceMask > maxMask ||
-                candidate.attributePoints < 0 || candidate.speedUpgrades < 0 || candidate.jumpUpgrades < 0)
-                return false;
-            int earned = 0;
-            for (int bit = 0; bit < SlotCount; ++bit) earned += (candidate.riceMask >> bit) & 1;
-            // 当前版本只有白饭一种点数来源，因此已分配点数 + 剩余点数必须等于已领取白饭数。
-            if (candidate.attributePoints + candidate.speedUpgrades + candidate.jumpUpgrades != earned) return false;
-        }
-        // 版本 5 在养成字段后追加商店手榴弹数量；版本 4 存档没有该字段，按 0 枚兼容。
-        if (version >= 5 && (!(input >> candidate.grenades) || candidate.grenades < 0)) return false;
-        // 版本 6 保存昵称库存；旧档保留默认的零瓶。
-        if (version >= 6 && (!(input >> candidate.potions) || candidate.potions < 0 || candidate.potions > PotionLimit)) return false;
-        for (int i = 0; i < (version == 2 ? 5 : SlotCount); ++i)
-            if (!(input >> candidate.bestStars[i] >> candidate.bestScores[i]) ||
-                candidate.bestStars[i] < 0 || candidate.bestStars[i] > 3 || candidate.bestScores[i] < 0) return false;
-    }
+    const auto newestFile = findNewestProfileFile(key, directories);
+    if (!newestFile.empty() && !parseProfileFile(newestFile, candidate)) return false;
     // 第二步：选择第一个可写目录作为写入位置；全部不可写时登录失败，由主循环弹窗提示玩家。
     std::filesystem::path chosen;
     for (const auto& folder : directories) {
@@ -165,23 +222,43 @@ bool Account::save(int balance, int items) {
             << riceMask << ' ' << attributePoints << ' ' << speedUpgrades << ' ' << jumpUpgrades
             << ' ' << grenades << ' ' << potions;
         for (int i = 0; i < SlotCount; ++i) file << ' ' << bestStars[i] << ' ' << bestScores[i];
+        // 在十五关星级/最高分之后追加当前装备配色，既保持版本 6 前序字段位置不变，又支持登录页实时还原外观。
+        const int safePalette = validEquippedPalette(equippedPalette, items) ? equippedPalette : 0;
+        file << ' ' << safePalette;
         file.flush();
         if (!file) { lastSaveFailed = true; return false; }
     }
     if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         lastSaveFailed = true; return false;
     }
-    coins = balance; owned = items; lastSaveFailed = false; return true;
+    coins = balance; owned = items; equippedPalette = validEquippedPalette(equippedPalette, items) ? equippedPalette : 0;
+    lastSaveFailed = false; return true;
 }
 
 bool Account::earn(int amount) { return amount > 0 && amount <= INT_MAX - coins && save(coins + amount, owned); }
 
 bool Account::buy(int item) {
-    // 已拥有物品只装备，不重复支付。
+    // 已拥有物品只切换为当前装备配色，不重复支付；新购成功后自动装备并落盘。
     if (item < 0 || item > 1 || !ready) return false;
-    if (owned & (1 << item)) return true;
+    const int targetPalette = 6 + item;
+    if (owned & (1 << item)) return equipPalette(targetPalette);
     const int price = item == 0 ? 30 : 50;
-    return coins >= price && save(coins - price, owned | (1 << item));
+    if (coins < price) return false;
+    const int previousPalette = equippedPalette;
+    equippedPalette = targetPalette;
+    if (save(coins - price, owned | (1 << item))) return true;
+    equippedPalette = previousPalette;
+    return false;
+}
+
+bool Account::equipPalette(int palette) {
+    if (!ready || !validEquippedPalette(palette, owned)) return false;
+    if (equippedPalette == palette) return true;
+    const int previousPalette = equippedPalette;
+    equippedPalette = palette;
+    if (save(coins, owned)) return true;
+    equippedPalette = previousPalette;
+    return false;
 }
 
 bool Account::awardRice(int chapter) {

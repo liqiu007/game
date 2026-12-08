@@ -1,10 +1,15 @@
-// 主页面状态与设置：负责导航和选项，游戏规则仍由 World 负责。
+// 主页面状态与设置：负责登录名牌、主菜单导航和选项，游戏规则仍由 World 负责。
 #pragma once
+#include "Account.h"
+#include <filesystem>
 #include <string>
+#include <vector>
 
 namespace game {
 enum class Page { Home, Modes, Levels, Settings, Shop, Playing };
 enum class MenuAction { None, Start, Continue, Exit, Owned, Denied };
+// 登录界面提交结果：区分继续等待、登录成功、主动退出、空昵称拦截与存储目录不可写/损坏错误。
+enum class LoginResult { Pending, LoggedIn, Exit, RejectedEmpty, RejectedStorage };
 struct GameSettings {
     // 设置在本次运行中生效：提示开关、三种角色配色、绘制帧率上限。
     bool showHints = true;
@@ -24,6 +29,28 @@ public:
     GameSettings settings;
     std::wstring shopMessage;
     bool shopModal = false, confirmPurchase = false;
+    // 像素风冒险者名牌登录状态：输入缓存、只读存档预览、错误提示、按钮焦点/悬停/按压与动画时钟。
+    std::wstring loginInput;
+    LoginPreview loginPreview;
+    std::wstring loginError;
+    int loginFocusButton = 0;
+    int loginHoverButton = -1;
+    int loginPressedButton = -1;
+    float loginAnimTime = 0.0f;
+    // 登录界面纯逻辑交互接口（不依赖窗口句柄，供主循环与无窗口自测共用）。
+    void resetLogin(const std::vector<std::filesystem::path>& customDirs = {});
+    void loginSetInput(const std::wstring& value, const std::vector<std::filesystem::path>& customDirs = {});
+    bool loginTypeChar(wchar_t ch, const std::vector<std::filesystem::path>& customDirs = {});
+    void loginMoveFocus(int delta);
+    int loginHitButton(int x, int y) const;
+    bool loginHitInput(int x, int y) const;
+    void loginHover(int x, int y);
+    void loginMouseDown(int x, int y);
+    LoginResult loginMouseUp(int x, int y, Account& targetAccount, const std::vector<std::filesystem::path>& customDirs = {});
+    LoginResult submitLogin(Account& targetAccount, const std::vector<std::filesystem::path>& customDirs = {});
+    int loginDisplayPalette() const;
+    std::wstring loginBadgeText() const;
+    void renderLogin() const;
     // 按当前页面列出按钮，禁用没有游戏进度时的“继续游戏”。
     int itemCount() const;
     bool enabled(int index) const;

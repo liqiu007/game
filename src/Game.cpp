@@ -100,25 +100,142 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     SetWindowTextW(window, L"game | 极限试炼");
     setbkmode(TRANSPARENT);
     BeginBatchDraw();
+    Sound sound;
     if (!smokeTest && !debugSession) {
-        // 登录不可跳过，取消退出；空白昵称和不可读存档提示后重新输入。
-        wchar_t name[21]{};
-        while (true) {
-            if (!InputBox(name, 21, L"输入昵称（1–20 字），无需密码。同昵称读取同一存档。", L"玩家登录", L"", 520, 200, false)) {
-                EndBatchDraw(); closegraph(); return 0;
+        // 像素风冒险者名牌登录循环：所有绘制均在 960×640 逻辑画布上完成并按 viewport 等比缩放，
+        // 失焦时停止背景视差与角色呼吸动画，取消或 Esc 直接退出，存储不可写时红字+弹窗双重拦截。
+        menu.resetLogin();
+        auto loginClock = std::chrono::steady_clock::now();
+        bool loggedIn = false;
+        while (!loggedIn && IsWindow(window)) {
+            const auto frameNow = std::chrono::steady_clock::now();
+            const float dt = static_cast<float>(std::min(std::chrono::duration<double>(frameNow - loginClock).count(), 0.1));
+            loginClock = frameNow;
+            const bool focused = GetForegroundWindow() == window;
+            if (focused && !paused) menu.loginAnimTime += dt;
+            else menu.loginPressedButton = -1;
+
+            const auto renderLoginFrame = [&]() {
+                SetWorkingImage(&canvas);
+                setbkmode(TRANSPARENT);
+                menu.renderLogin();
+                SetWorkingImage();
+                setbkcolor(RGB(7, 11, 18));
+                cleardevice();
+                SetStretchBltMode(GetImageHDC(), COLORONCOLOR);
+                StretchBlt(GetImageHDC(), viewport.x, viewport.y, viewport.width, viewport.height,
+                    GetImageHDC(&canvas), 0, 0, ScreenWidth, ScreenHeight, SRCCOPY);
+                FlushBatchDraw();
+            };
+
+            const auto handleLoginResult = [&](LoginResult result) -> int {
+                if (result == LoginResult::LoggedIn) {
+                    sound.play(false);
+                    loggedIn = true;
+                    return 1;
+                }
+                if (result == LoginResult::Exit) return -1;
+                if (result == LoginResult::RejectedEmpty) {
+                    sound.play(true);
+                } else if (result == LoginResult::RejectedStorage) {
+                    sound.play(true);
+                    renderLoginFrame();
+                    MessageBoxW(window, menu.loginError.c_str(), L"登录未完成", MB_OK | MB_ICONWARNING);
+                    loginClock = std::chrono::steady_clock::now();
+                }
+                return 0;
+            };
+
+            ExMessage msg{};
+            while (peekmessage(&msg)) {
+                if (!focused) continue;
+                if (msg.message == WM_CHAR) {
+                    if (msg.ch == 22) {
+                        // 支持 Ctrl+V 粘贴纯文本昵称，自动截断至 20 字上限。
+                        if (OpenClipboard(window)) {
+                            if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
+                                if (const auto* clip = static_cast<const wchar_t*>(GlobalLock(data))) {
+                                    for (std::size_t k = 0; clip[k] != L'\0' && menu.loginInput.size() < 20; ++k)
+                                        if (clip[k] >= 32 && clip[k] != 127) menu.loginTypeChar(clip[k]);
+                                    GlobalUnlock(data);
+                                }
+                            }
+                            CloseClipboard();
+                        }
+                    } else if (msg.ch != L'\r' && msg.ch != L'\n' && msg.ch != L'\t' && msg.ch != 27) {
+                        menu.loginTypeChar(msg.ch);
+                    }
+                } else if (msg.message == WM_KEYDOWN) {
+                    if (msg.vkcode == VK_ESCAPE) {
+                        EndBatchDraw(); closegraph(); return 0;
+                    } else if (msg.vkcode == VK_F11) {
+                        menu.settings.windowSize = menu.settings.windowSize == 3 ? 0 : 3;
+                    } else if (msg.vkcode == VK_LEFT || msg.vkcode == VK_UP) {
+                        menu.loginFocusButton = 0;
+                    } else if (msg.vkcode == VK_RIGHT || msg.vkcode == VK_DOWN) {
+                        menu.loginFocusButton = 1;
+                    } else if (msg.vkcode == VK_TAB) {
+                        menu.loginMoveFocus(1);
+                    } else if (msg.vkcode == VK_RETURN) {
+                        if (menu.loginFocusButton == 1) { EndBatchDraw(); closegraph(); return 0; }
+                        if (handleLoginResult(menu.submitLogin(account)) < 0) {
+                            EndBatchDraw(); closegraph(); return 0;
+                        }
+                    }
+                } else if (msg.message == WM_MOUSEMOVE) {
+                    int lx = -1, ly = -1;
+                    if (viewport.mapPoint(msg.x, msg.y, lx, ly)) menu.loginHover(lx, ly);
+                    else menu.loginHover(-1, -1);
+                } else if (msg.message == WM_LBUTTONDOWN) {
+                    int lx = -1, ly = -1;
+                    if (viewport.mapPoint(msg.x, msg.y, lx, ly)) menu.loginMouseDown(lx, ly);
+                    else menu.loginPressedButton = -1;
+                } else if (msg.message == WM_LBUTTONUP) {
+                    int lx = -1, ly = -1;
+                    const bool inside = viewport.mapPoint(msg.x, msg.y, lx, ly);
+                    const auto res = menu.loginMouseUp(inside ? lx : -1, inside ? ly : -1, account);
+                    if (handleLoginResult(res) < 0) {
+                        EndBatchDraw(); closegraph(); return 0;
+                    }
+                }
             }
-            if (account.login(name)) break;
-            MessageBoxW(window, L"昵称不能为空，或存档无法读取/写入，请重试。", L"登录未完成", MB_OK);
+            if (loggedIn) break;
+
+            if (appliedSize != menu.settings.windowSize) {
+                SetWorkingImage(); EndBatchDraw(); closegraph();
+                appliedSize = menu.settings.windowSize;
+                window = initgraph(widths[appliedSize], heights[appliedSize]);
+                if (!window) return 1;
+                applyDisplayStyle();
+                viewport = fitViewport(widths[appliedSize], heights[appliedSize]);
+                SetWindowTextW(window, L"game | 极限试炼");
+                BeginBatchDraw();
+            }
+            renderLoginFrame();
+            std::this_thread::sleep_until(frameNow + std::chrono::microseconds(1000000 / menu.settings.frameLimit));
         }
+        if (!loggedIn) {
+            if (IsWindow(window)) { EndBatchDraw(); closegraph(); }
+            return 0;
+        }
+        menu.home();
+        flushmessage();
     }
     bool progressSaved = false;
     // 通关存档失败后的重试间隔：失败时约每秒重试一次，不再每帧静默重试。
     float saveRetryDelay = 0;
     if (smokeTest) {
         world.load(0);
-        menu.page = preview == Preview::Home ? Page::Home :
+        menu.page = (preview == Preview::Home || preview == Preview::Login) ? Page::Home :
             (preview == Preview::Levels ? Page::Levels : (preview == Preview::Modes ? Page::Modes :
             ((preview == Preview::Settings || preview == Preview::Window) ? Page::Settings : Page::Playing)));
+    }
+    if (preview == Preview::Login) {
+        // 登录页自动截图仅填充内存预览状态，绝不触碰或创建任何本地玩家存档。
+        menu.resetLogin({std::filesystem::path{}});
+        menu.loginInput = L"鲸鱼勇者";
+        menu.loginPreview = {false, true, true, false, 8, 21, 360, 0};
+        menu.loginAnimTime = 1.15f;
     }
     // 手榴弹预览不读写真实存档：商店给两份存货与 60 金币，投掷预览固定手持/瞄准。
     if (preview == Preview::GrenadeShop) {
@@ -247,7 +364,11 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     auto previous = Clock::now();
     double accumulator = 0;
     bool previousKeys[256]{};
-    Sound sound;
+    // 登录确认瞬间仍按住的 Enter 等按键先记入上一帧状态，防止进入主页面首帧误触发“开始游戏”。
+    if (!smokeTest) {
+        for (int key : {VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_F11})
+            previousKeys[key] = down(key);
+    }
     bool pendingJump = false;
     bool running = true;
     // 同一次死亡只退款一次；复活后清零，准备下一次死亡结算。
@@ -505,7 +626,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         }
         SetWorkingImage(&canvas);
         setbkmode(TRANSPARENT);
-        if (menu.page == Page::Playing) {
+        if (preview == Preview::Login) {
+            menu.renderLogin();
+        } else if (menu.page == Page::Playing) {
             render();
             if (!focused && !smokeTest && !paused && !world.won && !world.dead)
                 label(340, 280, L"点击游戏窗口继续", 26, RGB(255, 221, 132));
@@ -521,6 +644,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         if (smokeTest && ++frames >= (preview == Preview::Window ? 6 : 3)) {
             const wchar_t* path = L"smoke-test.png";
             switch (preview) {
+            case Preview::Login: path = L"login-smoke-test.png"; break;
             case Preview::Home: path = L"menu-smoke-test.png"; break;
             case Preview::Levels: path = L"levels-smoke-test.png"; break;
             case Preview::Settings: path = L"settings-smoke-test.png"; break;

@@ -5,9 +5,23 @@
 #include <string>
 #include <vector>
 namespace game {
+// 登录界面只读存档预览：按当前输入昵称检索本地档案，返回通关进度、累计星数、金币与装备配色，绝不创建目录或写文件。
+struct LoginPreview {
+    bool empty = true;       // 去除首尾空格后是否为空
+    bool validName = false;  // 是否为 1–20 个可见字符的合法昵称
+    bool exists = false;     // 是否命中已有合法存档
+    bool corrupted = false;  // 是否存在同名文件但内容损坏
+    int clearedLevels = 0;   // 已通关关卡数（0..15）
+    int totalStars = 0;      // 十五关累计最高星数（0..45）
+    int coins = 0;           // 账户金币数
+    int palette = 0;         // 当前装备配色（0 深海蓝 / 1 海盐青 / 2 暮光紫 / 6 暖阳金 / 7 玫瑰红）
+};
+
 class Account {
 public:
     int coins = 0, owned = 0, unlocked = 1;
+    // 当前装备的鲸鱼娘配色（0 深海蓝 / 1 海盐青 / 2 暮光紫 / 6 暖阳金 / 7 玫瑰红），随版本 6 尾部字段持久化并向后兼容旧档。
+    int equippedPalette = 0;
     // 养成进度：每关白饭只记一次，属性点可在移速与弹跳之间分配。
     // speedUpgrades/jumpUpgrades 保存已投入的点数；实际属性由 10 + 0.618 * 点数计算。
     int riceMask = 0;
@@ -33,9 +47,14 @@ public:
     bool login(const std::wstring& name, std::filesystem::path root = {});
     // 按候选目录顺序登录：读取第一份存在的存档，写入第一个可写目录；测试与回退共用这一入口。
     bool loginInDirectories(const std::wstring& name, const std::vector<std::filesystem::path>& directories);
+    // 只读预览本地档案：遵循与登录一致的候选目录与最新时间戳规则，但严禁创建目录、探测文件或写入磁盘。
+    static LoginPreview preview(const std::wstring& name, std::filesystem::path root = {});
+    static LoginPreview previewInDirectories(const std::wstring& name, const std::vector<std::filesystem::path>& directories);
     bool save(int balance, int items);
     bool earn(int amount);
     bool buy(int item);
+    // 切换并持久化当前装备的鲸鱼娘配色；未拥有的商店配色会被拒绝。
+    bool equipPalette(int palette);
     // 白饭奖励按关卡编号去重；chapter 使用 0 基下标。
     bool awardRice(int chapter);
     // 消耗 1 点属性：0 移速、1 弹跳；失败时不改变内存与存档。

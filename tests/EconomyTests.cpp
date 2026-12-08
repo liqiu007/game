@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <fstream>
 #include "Menu.h"
+#include "DisplayLayout.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -120,6 +121,101 @@ void runEconomyTests() {
         mergedProfile.unlocked == 3 && mergedProfile.bestScores[0] == 900 && mergedProfile.bestScores[1] == 500,
         "Newest profile must win");
     std::filesystem::remove_all(newestRoot, fallbackError);
+    // 登录界面只读实时预览、角色配色联动、20 字上限、异常拦截与全分辨率坐标换算测试。
+    {
+        const auto loginRoot = std::filesystem::temp_directory_path() / ("game-login-preview-" + std::to_string(GetCurrentProcessId()));
+        const auto uncreatedDir = loginRoot / L"never-created";
+        std::filesystem::remove_all(loginRoot, fallbackError);
+
+        // 1. 严禁未确认前写盘：在不存在的候选目录中连续键入与退格，目录与文件均不得被创建。
+        Menu loginMenu;
+        loginMenu.resetLogin({uncreatedDir});
+        expect(loginMenu.loginPreview.empty && loginMenu.loginDisplayPalette() == 0 &&
+            loginMenu.loginBadgeText() == L"请输入 1–20 字昵称", "Initial empty login preview mismatch");
+        for (wchar_t ch : std::wstring(L"新勇者")) expect(loginMenu.loginTypeChar(ch, {uncreatedDir}), "Typing valid nickname failed");
+        expect(!std::filesystem::exists(uncreatedDir, fallbackError), "Read-only login preview must never create directories or files");
+        expect(!loginMenu.loginPreview.exists && loginMenu.loginPreview.validName &&
+            loginMenu.loginDisplayPalette() == 0 &&
+            loginMenu.loginBadgeText() == L"新冒险者档案 · 从第一关启程", "New adventurer preview badge mismatch");
+
+        // 2. 20 字长度硬限制与退格回退为空昵称提示。
+        loginMenu.loginSetInput(L"一二三四五六七八九十一二三四五六七八九十超", {uncreatedDir});
+        expect(loginMenu.loginInput.size() == 20 && !loginMenu.loginTypeChar(L'A', {uncreatedDir}),
+            "Login input must clamp strictly to 20 characters");
+        loginMenu.loginSetInput(L"   ", {uncreatedDir});
+        Account rejectedAccount;
+        expect(loginMenu.submitLogin(rejectedAccount, {uncreatedDir}) == LoginResult::RejectedEmpty &&
+            !rejectedAccount.ready && !loginMenu.loginError.empty(), "Empty nickname login must be blocked with error message");
+
+        // 3. 命中已有存档：实时还原五种合法装备配色与“已通关 X/15 关  |  累计 ★XX  |  金币 XXX”徽章文案。
+        const auto existingDir = loginRoot / L"profiles";
+        Account veteran;
+        expect(veteran.loginInDirectories(L"老玩家", {existingDir}), "Veteran setup login failed");
+        expect(veteran.earn(135) && veteran.buy(1), "Veteran rose palette purchase failed");
+        expect(veteran.complete(0, 3, 1200) && veteran.complete(1, 2, 950) && veteran.complete(2, 3, 1500),
+            "Veteran chapter completions failed");
+        // 输入前缀时仍视为新档案（深海蓝），补齐最后一个字立即命中老玩家档案并切换为玫瑰红（7）。
+        loginMenu.resetLogin({existingDir});
+        loginMenu.loginTypeChar(L'老', {existingDir});
+        loginMenu.loginTypeChar(L'玩', {existingDir});
+        expect(!loginMenu.loginPreview.exists && loginMenu.loginDisplayPalette() == 0, "Prefix must not prematurely match full profile");
+        loginMenu.loginTypeChar(L'家', {existingDir});
+        expect(loginMenu.loginPreview.exists && loginMenu.loginDisplayPalette() == 7 &&
+            loginMenu.loginPreview.clearedLevels == 3 && loginMenu.loginPreview.totalStars == 8 &&
+            loginMenu.loginPreview.coins == 85 &&
+            loginMenu.loginBadgeText() == L"已通关 3/15 关  |  累计 ★8  |  金币 85",
+            "Existing profile live preview badge or rose palette mismatch");
+        // 切换为海盐青（1）或暖阳金（6）以及打通第 15 关后，只读预览均能准确还原。
+        expect(veteran.equipPalette(1), "Equip sea-salt cyan failed");
+        loginMenu.loginSetInput(L"老玩家", {existingDir});
+        expect(loginMenu.loginDisplayPalette() == 1, "Equipped sea-salt cyan preview failed");
+        for (int c = 3; c < 15; ++c) expect(veteran.complete(c, 1, 500), "Full campaign clear setup failed");
+        expect(veteran.buy(0), "Buy/equip warm gold failed");
+        loginMenu.loginSetInput(L"老玩家", {existingDir});
+        expect(loginMenu.loginPreview.clearedLevels == 15 && loginMenu.loginPreview.totalStars == 20 &&
+            loginMenu.loginDisplayPalette() == 6 &&
+            loginMenu.loginBadgeText() == L"已通关 15/15 关  |  累计 ★20  |  金币 55",
+            "Full 15/15 clear or warm gold preview mismatch");
+        // 删掉一字变回新昵称，左侧鲸鱼娘配色立即恢复默认深海蓝（0）。
+        expect(loginMenu.loginTypeChar(L'\b', {existingDir}) && loginMenu.loginDisplayPalette() == 0 &&
+            loginMenu.loginBadgeText() == L"新冒险者档案 · 从第一关启程", "Backspace must revert preview to default palette");
+
+        // 4. 四处目录均不可写时阻止登录并保留错误提示；鼠标按压下沉、全屏与三档窗口等比缩放命中精准。
+        const auto unwritableFile = loginRoot / L"locked-file";
+        { std::ofstream lockOut(unwritableFile, std::ios::trunc); lockOut << 'x'; }
+        loginMenu.loginSetInput(L"受阻玩家", {unwritableFile});
+        Account blockedAccount;
+        expect(loginMenu.submitLogin(blockedAccount, {unwritableFile}) == LoginResult::RejectedStorage &&
+            !blockedAccount.ready && !loginMenu.loginError.empty(), "Unwritable directory must reject login and set error text");
+
+        for (const auto& res : {std::pair<int, int>{960, 640}, {1200, 800}, {1440, 960}, {1920, 1080}, {2560, 1440}, {900, 1600}}) {
+            const Viewport vp = fitViewport(res.first, res.second);
+            int lx = -1, ly = -1;
+            // 验证开始按钮中心 (438, 404)、退出按钮中心 (708, 404) 与输入框中心 (620, 236) 在所有分辨率下精确命中。
+            expect(vp.mapPoint(vp.x + vp.width * 438 / 960, vp.y + vp.height * 404 / 640, lx, ly) &&
+                loginMenu.loginHitButton(lx, ly) == 0, "Start button mapping failed across resolutions");
+            expect(vp.mapPoint(vp.x + vp.width * 708 / 960, vp.y + vp.height * 404 / 640, lx, ly) &&
+                loginMenu.loginHitButton(lx, ly) == 1, "Exit button mapping failed across resolutions");
+            expect(vp.mapPoint(vp.x + vp.width * 620 / 960, vp.y + vp.height * 236 / 640, lx, ly) &&
+                loginMenu.loginHitInput(lx, ly), "Nickname plaque mapping failed across resolutions");
+            if (vp.x > 0) expect(!vp.mapPoint(vp.x - 1, vp.y + 100, lx, ly), "Horizontal letterbox leaked into login UI");
+            if (vp.y > 0) expect(!vp.mapPoint(vp.x + 100, vp.y - 1, lx, ly), "Vertical letterbox leaked into login UI");
+        }
+        // 验证鼠标点击下沉与确认登录同步装备配色、点击退出返回 Exit。
+        loginMenu.loginSetInput(L"老玩家", {existingDir});
+        loginMenu.loginMouseDown(438, 404);
+        expect(loginMenu.loginPressedButton == 0, "Mouse press must sink Start Trial button");
+        Account confirmedAccount;
+        expect(loginMenu.loginMouseUp(438, 404, confirmedAccount, {existingDir}) == LoginResult::LoggedIn &&
+            confirmedAccount.ready && loginMenu.settings.playerPalette == 6 && loginMenu.loginPressedButton == -1,
+            "Mouse click login must load profile and sync player palette");
+        loginMenu.loginMouseDown(708, 404);
+        expect(loginMenu.loginPressedButton == 1 &&
+            loginMenu.loginMouseUp(708, 404, confirmedAccount, {existingDir}) == LoginResult::Exit,
+            "Mouse click on Exit button must return LoginResult::Exit");
+
+        std::filesystem::remove_all(loginRoot, fallbackError);
+    }
     // 临时账户与真实用户存档隔离，验证存盘、余额不足、去重购买及菜单返回。
     Account wallet; wallet.ready = true;
     wallet.path = std::filesystem::temp_directory_path() / ("game-wallet-test-" + std::to_string(GetCurrentProcessId()) + ".txt");
