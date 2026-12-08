@@ -556,7 +556,7 @@ void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t fir
             // 敌人来袭：每段两名巡逻者，几乎没有机关，压力全部来自战斗。
             if (!reserved) {
                 addPatrol(level, index, platform.w * 0.35f);
-                if (platform.w > 170.0f) addPatrol(level, index, platform.w * 0.72f);
+                // 其余巡逻者由全关补位选到更空的平台。
             }
             break;
         case 3:
@@ -638,6 +638,20 @@ void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t fir
     }
 }
 
+// 用出生点和终点作为两端边界，按候选落点到最近巡逻中心的距离选址。
+auto mostIsolatedPlatform(const Level& level, const std::vector<std::size_t>& candidates) {
+    auto spacing = [&](std::size_t index) {
+        const Rect& p = level.platforms[index];
+        const float x = p.x + p.w * 0.55f;
+        float gap = std::min(x - level.spawnX, level.goal.x - x);
+        for (const auto& enemy : level.enemies)
+            gap = std::min(gap, std::abs(x - (enemy.left + enemy.right + enemy.body.w) * 0.5f));
+        return gap;
+    };
+    return std::max_element(candidates.begin(), candidates.end(),
+        [&](auto a, auto b) { return spacing(a) < spacing(b); });
+}
+
 // 数量兜底：沿主路中段向后均匀补足到目标怪物数。
 // 出生区与星羽支线回落平台（前 3 块平台）留出安全区，断桥不摆巡逻者；非 BOSS 关终点前安全区收紧至 180 像素。
 void ensureEnemyCount(Level& level, int target) {
@@ -655,21 +669,12 @@ void ensureEnemyCount(Level& level, int target) {
         });
         if (!occupied) candidates.push_back(index);
     }
-    // 先隔台均匀铺满全图（含后段），若仍不足目标数，再从首尾两端向中间对向补齐奇数空位，
-    // 既消除末段无怪真空，又将 55%～60% 区间的纯净落脚台留给后置的第二面存档旗帜。
-    for (std::size_t slot = 0;
-         slot < candidates.size() && static_cast<int>(level.enemies.size()) < target; slot += 2) {
-        const std::size_t index = candidates[slot];
+    // 每次把下一只补到离已有巡逻中心最远的空台，按实际横距兼顾宽台和长断口。
+    while (!candidates.empty() && static_cast<int>(level.enemies.size()) < target) {
+        const auto best = mostIsolatedPlatform(level, candidates);
+        const std::size_t index = *best;
         addPatrol(level, index, level.platforms[index].w * 0.55f);
-    }
-    std::vector<std::size_t> oddSlots;
-    for (std::size_t slot = 1; slot < candidates.size(); slot += 2) oddSlots.push_back(candidates[slot]);
-    std::size_t head = 0, tail = oddSlots.size();
-    bool takeTail = true;
-    while (head < tail && static_cast<int>(level.enemies.size()) < target) {
-        const std::size_t index = takeTail ? oddSlots[--tail] : oddSlots[head++];
-        takeTail = !takeTail;
-        addPatrol(level, index, level.platforms[index].w * 0.55f);
+        candidates.erase(best);
     }
 }
 
@@ -1023,18 +1028,21 @@ void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform) 
 
     while (countEffectiveTailThreats(level, afterX, beforeX) < 2) {
         bool added = false;
+        std::vector<std::size_t> candidates;
         // 优先在旗帜之后、无旗帜且无敌人的安全实体平台上补充巡逻怪，贴合原有战斗密度且不挤占机关预算。
         for (std::size_t idx = secondFlagPlatform + 1; idx + 1 < level.platforms.size(); ++idx) {
             if (isFragileIndex(level, idx) || holdsCampaignFlag(level, level.platforms[idx])) continue;
             const Rect& p = level.platforms[idx];
             if (p.w < 96.0f || p.right() > level.goal.x - 180.0f) continue;
             if (platformHasEnemy(level, idx)) continue;
-            addPatrol(level, idx, hazardOffset(level, idx, 0.55f));
-            level.enemies.back().avatar = rollStageAvatar(stage, dummyGpt);
-            added = true;
-            break;
+            candidates.push_back(idx);
         }
-        if (added) continue;
+        if (!candidates.empty()) {
+            const auto idx = *mostIsolatedPlatform(level, candidates);
+            addPatrol(level, idx, level.platforms[idx].w * 0.55f);
+            level.enemies.back().avatar = rollStageAvatar(stage, dummyGpt);
+            continue;
+        }
 
         // 若所有候选平台均已有巡逻怪或偏窄，则在未满 2 机关预算的安全实体平台上补 1 处适配机关。
         for (std::size_t idx = secondFlagPlatform + 1; idx + 1 < level.platforms.size(); ++idx) {
@@ -1076,6 +1084,13 @@ int levelDifficulty(int chapter) {
 
 // 在生成阶段一次性分配名额。跨平台的机关必须在所有关联平台上都有空位。
 void Level::limitPlatformHazards(int stage) {
+    // 齿尖距主路台面至少 80 像素；检查整段水平往返扫过的范围，包括相邻高台。
+    for (auto& saw : saws) {
+        for (const auto& p : platforms) {
+            if (saw.originX + saw.range + 29 > p.x && saw.originX - saw.range - 5 < p.right())
+                saw.body.y = std::min(saw.body.y, p.y - 80.0f - 29.0f);
+        }
+    }
     std::vector<Rect> surfaces = platforms;
     for (const auto& sky : skyPlatforms) surfaces.push_back(sky.body);
     std::vector<int> remaining(surfaces.size(), 2);
@@ -1204,6 +1219,8 @@ Level Level::campaign(int index) {
     result.checkpoints.clear();
     addBaseHazards(result, stage, difficulty);
     addCampaignHazards(result, stage, difficulty, baseCount);
+    // 先预留两块可放旗帜的落脚台，补怪后再根据最终危险分重新选旗。
+    placeCampaignCheckpoints(result);
     ensureEnemyCount(result, enemyTarget);
     assignAvatars(result, stage);
     result.limitPlatformHazards(stage);
@@ -1285,19 +1302,19 @@ void World::extendEndless() {
                 level.fragile.push_back({index});
                 segment.fragile.push_back({0});
                 break;
-            case 1: {
-                // 巡逻者形象按深度投放；深层仍进行原有第二次形象抽签，同平台仅保留一只。
-                const float left = x + 30, right = x + width - 30;
-                level.enemies.push_back({{x + 110, y - 28, 26, 28}, left, right, 65, 1, true, endlessAvatar(index)});
-                if (index >= 30) level.enemies.back().avatar = endlessAvatar(index);
-                break;
-            }
+            case 1: break; // 敌人按独立间隔投放。
             case 2: segment.lasers.push_back({{x + 135, y - 120, 10, 120}, 4.4f, 0.9f, 1.5f}); break;
             case 3: segment.saws.push_back({{x + 140, y - 100, 20, 20}, x + 140, 22, 1.4f}); break;
             case 4: segment.overheadTraps.push_back({{x + 115, y - 190, 24, 40}, TrapStyle::Ceiling}); break;
             case 5: segment.cannons.push_back({{x + width - 40, y - 24, 24, 24}, -1, 2.6f}); break;
             default: segment.fallingSpikes.push_back({{x + 70, y - 190, 22, 28}, y - 190}); break;
             }
+        }
+        // 每 21 段安排两名巡逻者，间隔交替为 10、11 段，避开断桥。
+        if (index % 21 == 8 || index % 21 == 18) {
+            const float left = x + 30, right = x + width - 30;
+            level.enemies.push_back({{x + width * 0.5f, y - 28, 26, 28}, left, right, 65, 1, true, endlessAvatar(index)});
+            if (index >= 30) level.enemies.back().avatar = endlessAvatar(index);
         }
         segment.limitPlatformHazards(-1);
         auto append = [](auto& target, const auto& additions) {

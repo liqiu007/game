@@ -15,6 +15,16 @@ namespace {
 void require(bool result, const char* message) { if (!result) throw std::runtime_error(message); }
 // 从最终地图逐个平台复核，避免只测试裁剪函数自身。
 void checkPlatformLimits(const Level& level) {
+    // 八个齿尖围绕偏移 12 的圆心旋转，最下端比碰撞盒顶边低 29。
+    for (const auto& p : level.platforms) {
+        for (const auto& saw : level.saws)
+            if (saw.originX + saw.range + 29 > p.x && saw.originX - saw.range - 5 < p.right())
+                require(p.y - (saw.body.y + 29) >= 80, "Saw teeth too close to platform");
+        const auto enemies = std::count_if(level.enemies.begin(), level.enemies.end(), [&](const Enemy& e) {
+            return e.body.x < p.right() && e.body.right() > p.x && std::abs(e.body.bottom() - p.y) < 0.1f;
+        });
+        require(enemies <= 1, "Patrols stacked on one platform");
+    }
     const auto groups = SpikeActivity::tutorial(level.spikes);
     auto surfaces = level.platforms;
     for (const auto& sky : level.skyPlatforms) surfaces.push_back(sky.body);
