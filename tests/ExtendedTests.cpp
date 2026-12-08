@@ -376,7 +376,11 @@ void runExtendedTests() {
     const std::size_t fragileIndex = bridge.level.fragile.front().index;
     const Rect firstBoard = bridge.level.platforms[fragileIndex];
     bridge.player.body = {firstBoard.x + 25, firstBoard.y - 28, 24, 28};
+    // 让一个静止巡逻者站在桥的另一端，验证倒计时坍塌同样处理支撑。
+    bridge.level.enemies.push_back({{firstBoard.right()-28, firstBoard.y-28,26,28},
+        firstBoard.right()-28, firstBoard.right()-28, 0,1,true,1});
     steps(bridge, 90);
+    require(!bridge.level.enemies.back().alive, "Timed collapse left a floating patrol");
     require(bridge.level.fragile[0].collapsed && bridge.player.body.y > firstBoard.y - 28, "Fragile bridge must collapse and let player fall");
     bridge.die(L"验证断桥重生"); bridge.respawn();
     require(!bridge.level.fragile[0].collapsed, "Respawn must restore fragile platforms");

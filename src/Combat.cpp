@@ -20,7 +20,7 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
         const auto& p = w.level.platforms[f.index];
         if (w.player.grounded && std::abs(w.player.body.bottom() - p.y) < 0.1f &&
             w.player.body.right() > p.x && w.player.body.x < p.right()) f.touched = true;
-        if (f.touched && !f.collapsed) { f.timer -= dt; if (f.timer <= 0) f.collapsed = true; }
+        if (f.touched && !f.collapsed) { f.timer -= dt; if (f.timer <= 0) w.collapsePlatform(f); }
     }
     // 第二步：更新锯轮的位置，检查开启中的激光和锯轮是否击中角色。
     for (auto& saw : w.level.saws) {

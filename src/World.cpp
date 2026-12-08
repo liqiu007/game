@@ -99,6 +99,30 @@ void World::updateGrenade(float dt) {
         grenadeActive = false;
 }
 
+// 踩塌与炸塌走同一入口，失去最后一块支撑的地面敌人随平台退场。
+void World::collapsePlatform(FragilePlatform& piece) {
+    if (piece.collapsed) return;
+    piece.collapsed = true;
+    const auto lostSupport = [&](const Rect& body) {
+        const auto onTop = [&](const Rect& tile) {
+            return std::abs(body.bottom() - tile.y) < 0.1f &&
+                body.right() > tile.x && body.x < tile.right();
+        };
+        if (!onTop(level.platforms[piece.index])) return false;
+        // 敌人横跨两块相接的平台时，另一块仍可承重。
+        for (std::size_t i = 0; i < level.platforms.size(); ++i)
+            if (onTop(level.platforms[i]) && platformSolid(i)) return false;
+        return true;
+    };
+    for (std::size_t i = 0; i < level.enemies.size(); ++i) {
+        auto& enemy = level.enemies[i];
+        if (enemy.alive && lostSupport(enemy.body)) {
+            enemy.alive = false;
+            scoring.defeatEnemy(i);
+        }
+    }
+}
+
 void World::detonateGrenade(float x, float y) {
     // 爆炸中心固定，先清敌人再处理地形：范围内普通地块变脆弱，已脆弱地块立即坍塌。
     grenadeActive = false;
@@ -124,10 +148,12 @@ void World::detonateGrenade(float x, float y) {
     }
     // 普通地块进入脆弱列表；原本就脆弱的直接坍塌。
     for (std::size_t i = 0; i < level.platforms.size(); ++i) {
+        // BOSS 守在最后一块竞技场平台上，保留其支撑和终点门的落脚点。
+        if (level.boss && i + 1 == level.platforms.size()) continue;
         if (!hitRect(x, y, GrenadeRadius, level.platforms[i])) continue;
         auto found = std::find_if(level.fragile.begin(), level.fragile.end(),
             [&](const FragilePlatform& piece) { return piece.index == i; });
-        if (found != level.fragile.end()) found->collapsed = true;
+        if (found != level.fragile.end()) collapsePlatform(*found);
         else level.fragile.push_back({i});
     }
     // 障碍物用“移出地图 + 尺寸归零”清除，保持尖刺分组索引和其它机关的编号稳定。

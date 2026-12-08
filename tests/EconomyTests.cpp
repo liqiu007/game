@@ -179,6 +179,12 @@ void runEconomyTests() {
     softened.detonateGrenade(112, 550);
     expect(!softened.level.fragile.empty() && !softened.level.fragile.front().collapsed,
         "Grenade normal platform conversion failed");
+    // 爆炸半径外的敌人也要随平台消失，另一块平台仍承重的敌人保留。
+    softened.level.platforms = {{0,550,275,24}, {275,550,100,24}};
+    softened.level.enemies = {{{200,522,26,28},200,200}, {{263,522,26,28},263,263}};
+    softened.detonateGrenade(112,550);
+    expect(!softened.level.enemies[0].alive && softened.level.enemies[1].alive,
+        "Collapse must remove only enemies that lost support");
     // 投掷弹道：碰到第一个敌人立即爆炸并击杀，不会继续飞行。
     World thrown; thrown.load(0); thrown.level.enemies.clear();
     Enemy flyingTarget; flyingTarget.body = {400, 480, 26, 28}; flyingTarget.alive = true;
@@ -192,6 +198,7 @@ void runEconomyTests() {
     const int bossY = static_cast<int>(bossBlast.level.bossBody.y + bossBlast.level.bossBody.h * 0.5f);
     bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
     bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
+    expect(bossBlast.platformSolid(bossBlast.level.platforms.size() - 1), "Boss arena lost its floor");
     expect(bossBlast.bossHealth == 4 && !bossBlast.won, "Grenade boss damage failed");
     bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
     expect(bossBlast.bossHealth == 0, "Grenade boss three-hit kill failed");

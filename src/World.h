@@ -219,6 +219,7 @@ public:
     void restart();
     void load(int index, bool endlessMode = false);
     void extendEndless();
+    void collapsePlatform(FragilePlatform& piece);
     bool platformSolid(std::size_t index) const;
     // 镜头跟随角色但不会超出地图左右边界。
     float cameraX() const;
