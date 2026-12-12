@@ -34,10 +34,16 @@ public:
     static SpikeActivity tutorial(const std::vector<Rect>& bases);
     // 重生时复位状态；模拟时检查靠近触发并推进各组计时。
     void reset(const std::vector<Rect>& bases, std::mt19937& random);
-    // 无尽新增尖刺时只随机化新组，旧组参数和进度完整保留。
-    void rebuild(const std::vector<Rect>& bases, std::mt19937& random);
+    // 无尽模式只追加与旧组隔开的新平台；原有尖刺编号、计时和随机参数不变。
+    void appendSeparated(const std::vector<Rect>& bases, std::mt19937& random);
+    // 地刺与联动上排共用编号查询；未分组的编号不参与伸缩。
+    const SpikeTrap* groupFor(std::size_t index) const;
     void update(const Rect& player, const std::vector<Rect>& bases, float dt);
     // 返回动态外框，供绘制和碰撞共同使用，保证二者一致。
     Rect bounds(std::size_t index, const Rect& base) const;
+private:
+    // 只存组下标，复制世界或扩容时不依赖旧容器的地址。
+    std::vector<std::size_t> groupBySpike;
+    void groupNewBases(const std::vector<Rect>& bases);
 };
 }

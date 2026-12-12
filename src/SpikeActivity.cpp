@@ -5,6 +5,7 @@
 #include "World.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace game {
 namespace {
@@ -21,46 +22,51 @@ void randomize(SpikeTrap& trap, const std::vector<Rect>& bases, std::mt19937& ra
 }
 SpikeActivity SpikeActivity::tutorial(const std::vector<Rect>& bases) {
     SpikeActivity activity;
-    // 第一步：记录已经分组的尖刺，从每枚尚未分组的尖刺开始搜索。
-    std::vector<bool> grouped(bases.size(), false);
-    for (std::size_t seed = 0; seed < bases.size(); ++seed) {
-        if (grouped[seed]) continue;
+    activity.groupNewBases(bases);
+    return activity;
+}
+
+// 全图初始化从零开始，无尽追加只搜索新底座。组号表同时充当搜索时的访问标记。
+void SpikeActivity::groupNewBases(const std::vector<Rect>& bases) {
+    const auto first = groupBySpike.size();
+    if (first >= bases.size()) return;
+    const auto ungrouped = bases.size(); // 有效组号总是小于底座总数。
+    groupBySpike.resize(bases.size(), ungrouped);
+    for (std::size_t seed = first; seed < bases.size(); ++seed) {
+        if (groupBySpike[seed] != ungrouped) continue;
         SpikeTrap group;
         group.indices.push_back(seed);
-        grouped[seed] = true;
+        groupBySpike[seed] = traps.size();
         // 第二步：逐个检查组内成员的邻居，支持连续排列和无序存储的尖刺链。
         for (std::size_t head = 0; head < group.indices.size(); ++head) {
             const auto& a = bases[group.indices[head]];
-            for (std::size_t next = 0; next < bases.size(); ++next) {
+            for (std::size_t next = first; next < bases.size(); ++next) {
+                if (groupBySpike[next] != ungrouped) continue;
                 const auto& b = bases[next];
                 const float gap = std::max({a.x - b.right(), b.x - a.right(), 0.0f});
                 // 只有底座同高、水平相邻的尖刺才加入；不同平台不会错误合并。
-                if (!grouped[next] && gap <= 4 && std::abs(a.bottom() - b.bottom()) <= 1) {
+                if (gap <= 4 && std::abs(a.bottom() - b.bottom()) <= 1) {
                     group.indices.push_back(next);
-                    grouped[next] = true;
+                    groupBySpike[next] = traps.size();
                 }
             }
         }
         // 第三步：保存完整分组；每组随后独立计时，组内所有成员共用进度。
         // 按组交替安排伸缩与固定尖刺，保证地图同时存在两种类型。
-        group.retractable = activity.traps.size() % 2 == 0;
-        activity.traps.push_back(group);
+        group.retractable = traps.size() % 2 == 0;
+        traps.push_back(std::move(group));
     }
-    return activity;
 }
 
 void SpikeActivity::reset(const std::vector<Rect>& bases, std::mt19937& random) {
     // 重生或重开时生成新的伪随机参数；固定种子可以复现整条随机序列用于回归。
     for (auto& trap : traps) randomize(trap, bases, random);
 }
-void SpikeActivity::rebuild(const std::vector<Rect>& bases, std::mt19937& random) {
-    // 先按地图重新分组，再恢复旧组；新地图生成不会使旧陷阱重新触发。
-    auto expanded = tutorial(bases);
-    for (auto& group : expanded.traps) {
-        const auto old = std::find_if(traps.begin(), traps.end(), [&](const auto& candidate) { return candidate.indices == group.indices; });
-        if (old != traps.end()) group = *old; else randomize(group, bases, random);
-    }
-    traps = std::move(expanded.traps);
+void SpikeActivity::appendSeparated(const std::vector<Rect>& bases, std::mt19937& random) {
+    // 沿用从左到右的抽取顺序，不重置已经触发或正在回缩的旧组。
+    const auto first = traps.size();
+    groupNewBases(bases);
+    for (auto i = first; i < traps.size(); ++i) randomize(traps[i], bases, random);
 }
 
 void SpikeActivity::update(const Rect& player, const std::vector<Rect>& bases, float dt) {
@@ -106,15 +112,16 @@ void SpikeActivity::update(const Rect& player, const std::vector<Rect>& bases, f
     }
 }
 
+const SpikeTrap* SpikeActivity::groupFor(std::size_t index) const {
+    if (index >= groupBySpike.size() || groupBySpike[index] >= traps.size()) return nullptr;
+    return &traps[groupBySpike[index]];
+}
+
 Rect SpikeActivity::bounds(std::size_t index, const Rect& base) const {
-    // 找到尖刺所属组，用共享进度计算高度；没有匹配组则保留原始外框。
-    for (const auto& trap : traps) {
-        if (std::find(trap.indices.begin(), trap.indices.end(), index) == trap.indices.end()) continue;
-        if (!trap.retractable) return base;
-        const float height = base.h + (std::max(base.h, trap.extendedHeight) - base.h) * trap.extension;
-        // 固定底座、向上延伸，宽度和障碍编号保持不变，不影响计分标识。
-        return {base.x, base.bottom() - height, base.w, height};
-    }
-    return base;
+    // 用共享进度从固定底座向上伸长；固定尖刺和无效编号保留原始外框。
+    const auto* trap = groupFor(index);
+    if (!trap || !trap->retractable) return base;
+    const float height = base.h + (std::max(base.h, trap->extendedHeight) - base.h) * trap->extension;
+    return {base.x, base.bottom() - height, base.w, height};
 }
 }

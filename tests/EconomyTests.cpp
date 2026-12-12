@@ -424,6 +424,24 @@ void runEconomyTests() {
         "Endless extension must append coins without duplicating old rewards");
     expect(kept.triggerDistance == old.triggerDistance && kept.extensionSpeed == old.extensionSpeed && kept.extension == 1 && kept.phase == old.phase,
         "Endless extension must preserve old spike parameters and state");
+    // 用同一个种子从头生成整张图，核对逐段追加后的分组顺序、随机参数和每枚尖刺的归属。
+    for (int i = 0; i < 12; ++i) {
+        endless.player.body.x = endless.level.width - 500;
+        endless.extendEndless();
+    }
+    std::mt19937 referenceSeed(7);
+    World initial;
+    initial.spikeActivity.reset(initial.level.spikes, referenceSeed); // 构造世界时先初始化教学地图。
+    auto reference = SpikeActivity::tutorial(endless.level.spikes);
+    reference.reset(endless.level.spikes, referenceSeed);
+    expect(sameParameters(reference, endless.spikeActivity), "Endless growth changed spike random sequence");
+    for (std::size_t i = 0; i < reference.traps.size(); ++i) {
+        const auto& actual = endless.spikeActivity.traps[i];
+        expect(actual.indices == reference.traps[i].indices && actual.retractable == reference.traps[i].retractable,
+            "Incremental spike groups differ from full layout");
+        for (auto index : actual.indices)
+            expect(endless.spikeActivity.groupFor(index) == &actual, "Spike lookup lost its group after growth");
+    }
 }
 }
 

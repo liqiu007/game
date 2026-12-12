@@ -8,11 +8,8 @@ Rect overheadBounds(const OverheadTrap& trap, const World& world) {
     Rect bounds = trap.body;
     if (trap.style != TrapStyle::Crusher || trap.linkedSpike >= world.level.spikes.size()) return bounds;
     // 第二步：读取所属地面尖刺组的统一进度，固定上方底座，向下伸长。
-    for (const auto& group : world.spikeActivity.traps) {
-        if (std::find(group.indices.begin(), group.indices.end(), trap.linkedSpike) == group.indices.end()) continue;
-        bounds.h += std::max(0.0f, trap.extendedHeight - bounds.h) * group.extension;
-        break;
-    }
+    if (const auto* group = world.spikeActivity.groupFor(trap.linkedSpike))
+        bounds.h += std::max(0.0f, trap.extendedHeight - bounds.h) * group->extension;
     return bounds;
 }
 bool hitOverheadTrap(const OverheadTrap& trap, World& world) {

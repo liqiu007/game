@@ -731,6 +731,7 @@ auto mostIsolatedPlatform(const Level& level, const std::vector<std::size_t>& ca
 // 数量兜底：沿主路中段向后均匀补足到目标怪物数。
 // 出生区与星羽支线回落平台（前 3 块平台）留出安全区，断桥不摆巡逻者；非 BOSS 关终点前安全区收紧至 180 像素。
 void ensureEnemyCount(Level& level, int target, const std::vector<FlagZone>& zones) {
+    if (static_cast<int>(level.enemies.size()) >= target) return;
     const float goalSafeMargin = level.boss ? 420.0f : 180.0f;
     std::vector<std::size_t> candidates;
     for (std::size_t index = 3; index + 1 < level.platforms.size(); ++index) {
@@ -786,10 +787,9 @@ bool nearPlatformSurface(const Rect& surface, const Rect& hazard) {
 }
 
 // 统计某块主路平台当前已占用的危险机关名额（上限 2），用于判断纯净度及末段补机关时不超预算。
-int countPlatformHazardSlots(const Level& level, std::size_t platformIndex) {
+int countPlatformHazardSlots(const Level& level, std::size_t platformIndex, const SpikeActivity& groups) {
     if (platformIndex >= level.platforms.size()) return 0;
     const Rect& p = level.platforms[platformIndex];
-    const auto groups = SpikeActivity::tutorial(level.spikes);
     int total = 0;
     for (const auto& group : groups.traps) {
         bool present = false;
@@ -819,10 +819,10 @@ int countPlatformHazardSlots(const Level& level, std::size_t platformIndex) {
 }
 
 // 判断新增一个机关包围盒后，是否会让任何主路平台或高路平台超过单台 2 机关的预算（断桥预算为 0）。
-bool fitsHazardBudgetEverywhere(const Level& level, const Rect& candidateFootprint) {
+bool fitsHazardBudgetEverywhere(const Level& level, const Rect& candidateFootprint, const SpikeActivity& groups) {
     for (std::size_t i = 0; i < level.platforms.size(); ++i) {
         if (!nearPlatformSurface(level.platforms[i], candidateFootprint)) continue;
-        if (isFragileIndex(level, i) || countPlatformHazardSlots(level, i) >= 2) return false;
+        if (isFragileIndex(level, i) || countPlatformHazardSlots(level, i, groups) >= 2) return false;
     }
     for (const auto& sky : level.skyPlatforms) {
         if (!nearPlatformSurface(sky.body, candidateFootprint)) continue;
@@ -858,6 +858,15 @@ bool findSafeFlagX(const Level& level, std::size_t platformIndex, float preferre
     const float low = std::max(p.x + 10.0f, minAllowedX);
     const float high = std::min(p.right() - 34.0f, maxAllowedX);
     if (low > high) return false;
+
+    // 单个威胁在同一高度的禁放范围是连续区间；若它覆盖两端，整台都无需逐点试探。
+    if (requireClear) {
+        const auto left = flagZone(level, platformIndex, low);
+        const auto right = flagZone(level, platformIndex, high);
+        auto blocksPlatform = [&](const auto& threat) { return left.unsafe(threat) && right.unsafe(threat); };
+        if (std::any_of(level.enemies.begin(), level.enemies.end(), blocksPlatform) ||
+            std::any_of(level.cannons.begin(), level.cannons.end(), blocksPlatform)) return false;
+    }
 
     auto spotSafe = [&](float fx) {
         if (requireClear) {
@@ -922,13 +931,14 @@ struct DangerNode {
 };
 
 // 汇总全关危险权重：实体平台 1 分，断桥 2 分，每个危险机关 +3 分，普通巡逻怪 +3 分，Claude 敌人 +5 分。
-std::vector<DangerNode> collectDangerNodes(const Level& level) {
+std::vector<DangerNode> collectDangerNodes(const Level& level, const SpikeActivity& groups) {
     std::vector<DangerNode> nodes;
+    nodes.reserve(level.platforms.size() + level.enemies.size() + groups.traps.size() + level.overheadTraps.size() +
+        level.lasers.size() + level.saws.size() + level.cannons.size() + level.fists.size() + level.fallingSpikes.size());
     for (std::size_t i = 0; i < level.platforms.size(); ++i) {
         const Rect& p = level.platforms[i];
         nodes.push_back({p.x + p.w * 0.5f, isFragileIndex(level, i) ? 2 : 1, static_cast<int>(i)});
     }
-    const auto groups = SpikeActivity::tutorial(level.spikes);
     for (const auto& group : groups.traps) {
         float left = 1.0e9f, right = -1.0e9f;
         bool valid = false;
@@ -1004,6 +1014,13 @@ std::size_t placeCampaignCheckpoints(Level& level) {
     float secondX = firstX;
     bool foundSecond = false;
 
+    // 同一次选址中地形不变，严格筛选与迁移兜底共用分组及权重。BOSS 关只看警戒线。
+    const auto groups = level.boss ? SpikeActivity{} : SpikeActivity::tutorial(level.spikes);
+    const auto nodes = level.boss ? std::vector<DangerNode>{} : collectDangerNodes(level, groups);
+    int totalDanger = 0;
+    for (const auto& node : nodes) totalDanger += node.score;
+    totalDanger = std::max(1, totalDanger);
+
     for (bool requireClear : {true, false}) {
         if (level.boss) {
             // BOSS 警戒触发线为 bossBody.x - 385，同时满足距终点不少于 600 像素（严格小于 goal.x - 600 兼容既有回归边界）。
@@ -1020,11 +1037,6 @@ std::size_t placeCampaignCheckpoints(Level& level) {
                 break;
             }
         } else {
-            const auto nodes = collectDangerNodes(level);
-            int totalDanger = 0;
-            for (const auto& node : nodes) totalDanger += node.score;
-            totalDanger = std::max(1, totalDanger);
-
             const float firstCenter = firstX + 12.0f;
             const float minAllowedX = firstX + 450.0f;
             const float maxAllowedX = level.goal.x - 360.0f;
@@ -1048,7 +1060,7 @@ std::size_t placeCampaignCheckpoints(Level& level) {
                 const float ratio = static_cast<float>(segmentDanger) / static_cast<float>(totalDanger);
                 const float bandDist = ratio < 0.55f ? (0.55f - ratio) : (ratio > 0.60f ? (ratio - 0.60f) : 0.0f);
                 const float midDist = std::abs(ratio - 0.575f);
-                const float cleanBonus = countPlatformHazardSlots(level, i) == 0 ? 0.0f : 0.005f;
+                const float cleanBonus = countPlatformHazardSlots(level, i, groups) == 0 ? 0.0f : 0.005f;
                 const float cost = bandDist + midDist * 0.05f + cleanBonus;
                 if (cost < bestCost) {
                     bestCost = cost;
@@ -1133,22 +1145,23 @@ void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform, 
         }
 
         // 若所有候选平台均已有巡逻怪或偏窄，则在未满 2 机关预算的安全实体平台上补 1 处适配机关。
+        const auto groups = SpikeActivity::tutorial(level.spikes);
         for (std::size_t idx = secondFlagPlatform + 1; idx + 1 < level.platforms.size(); ++idx) {
             if (isFragileIndex(level, idx) || holdsCampaignFlag(level, level.platforms[idx])) continue;
             const Rect& p = level.platforms[idx];
-            if (p.right() > level.goal.x - 180.0f || countPlatformHazardSlots(level, idx) >= 2) continue;
+            if (p.right() > level.goal.x - 180.0f || countPlatformHazardSlots(level, idx, groups) >= 2) continue;
             if (stage == 0 || stage == 11) {
                 const float offset = hazardOffset(level, idx, 0.55f);
-                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 24.0f, 48.0f, 24.0f})) continue;
+                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 24.0f, 48.0f, 24.0f}, groups)) continue;
                 addSpikePair(level, idx, offset, 120);
             } else if (stage == 5) {
                 const float offset = std::max(64.0f, p.w - 44.0f);
                 const HorizontalCannon cannon{{p.x + offset, p.y - 24.0f, 24, 24}, -1, 2.6f};
-                if (!safeForFlags(zones, cannon) || !fitsHazardBudgetEverywhere(level, cannon.body)) continue;
+                if (!safeForFlags(zones, cannon) || !fitsHazardBudgetEverywhere(level, cannon.body, groups)) continue;
                 addCannon(level, idx, offset, 2.6f);
             } else {
                 const float offset = hazardOffset(level, idx, 0.5f);
-                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 120.0f, 10.0f, 120.0f})) continue;
+                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 120.0f, 10.0f, 120.0f}, groups)) continue;
                 addLaser(level, idx, offset, 3.4f, 1.0f, 0.8f);
             }
             added = true;
@@ -1348,8 +1361,10 @@ void World::load(int index, bool endlessMode) {
     // 读档或换关时先回到基础属性；正式闯关随后由 Game::applyGrowth 应用账户成长。
     speedStat = 10.0f;
     jumpStat = 10.0f;
-    level = Level::campaign(chapter);
-    if (endless) {
+    // 两种模式独立构造，避免进入无尽时先生成并丢弃整张闯关地图。
+    if (!endless) {
+        level = Level::campaign(chapter);
+    } else {
         // 无尽模式从安全起点开始，前方按固定规则生成，永远没有终点判定。
         level = Level{};
         level.name = L"无尽模式";
@@ -1426,6 +1441,8 @@ void World::extendEndless() {
         for (auto& trap : segment.overheadTraps)
             if (trap.style == TrapStyle::Crusher) trap.linkedSpike += level.spikes.size();
         append(level.spikes, segment.spikes);
+        // 平台间距至少 60 像素，大于地刺合组间隙 4 像素；只需处理这一台新增的底座。
+        if (!segment.spikes.empty()) spikeActivity.appendSeparated(level.spikes, spikeRandom);
         append(level.spikeScores, segment.spikeScores);
         append(level.lasers, segment.lasers);
         append(level.saws, segment.saws);
@@ -1437,9 +1454,6 @@ void World::extendEndless() {
         // 第五步：每八段切换一次背景主题，让无尽长跑沿途风景不断变化。
         if (index >= 8) level.theme = static_cast<int>((index / 8) % 6);
     }
-    for (auto& enemy : level.enemies) if (enemy.avatar < 0) enemy.avatar = 1 + avatar() % 2;
-    // 新区域分组后恢复旧组计时，防止生成地形时已经触发的机关重新启动。
-    spikeActivity.rebuild(level.spikes, spikeRandom);
 }
 bool World::platformSolid(std::size_t index) const {
     // 坍塌平台保留原编号，只跳过碰撞和绘制，不挤动其余计分索引。
