@@ -54,6 +54,66 @@ void checkPlatformLimits(const Level& level) {
         require(total <= (fragile ? 0 : 2), "Platform hazard budget exceeded");
     }
 }
+// 从生成后的主路读取真实台面，跨越开局、扩展与无尽追加边界检查，不含星羽空中支线。
+void checkRoadHeights(const Level& level) {
+    for (std::size_t i = 1; i < level.platforms.size(); ++i) {
+        const float y = level.platforms[i].y, last = level.platforms[i - 1].y;
+        require(y >= 240 && y <= 528 && last - y <= 62 && y - last <= 65, "Unreachable road height");
+        if (i < 2) continue;
+        const float earlier = level.platforms[i - 2].y;
+        if (level.boss && i + 1 == level.platforms.size())
+            require(earlier == last && last == y, "Boss runway must stay flat");
+        else
+            require(std::max({earlier, last, y}) - std::min({earlier, last, y}) >= 24, "Three flat road platforms");
+    }
+}
+
+// 用实际落脚台及巡逻端点独立验证两种保护：相邻三台全禁，远处同高只禁朝旗帜的炮。
+void checkFlagLanes(const Level& level) {
+    require(level.checkpoints.size() == 2, "Missing campaign checkpoint");
+    for (const Rect& flag : level.checkpoints) {
+        auto owner = std::find_if(level.platforms.begin(), level.platforms.end(), [&](const Rect& p) {
+            return p.x <= flag.x && p.right() >= flag.right() && p.y == flag.bottom();
+        });
+        require(owner != level.platforms.end(), "Flag not grounded");
+        const auto index = static_cast<std::size_t>(owner - level.platforms.begin());
+        auto check = [&](const Rect& body, float left, float right, int direction) {
+            for (std::size_t j = index ? index - 1 : 0; j <= std::min(index + 1, level.platforms.size() - 1); ++j) {
+                const Rect& deck = level.platforms[j];
+                require(right <= deck.x || left >= deck.right(), "Enemy or cannon on checkpoint or neighbor");
+            }
+            if (body.y <= flag.bottom() + 16 && body.bottom() >= flag.bottom() - 56 &&
+                right >= flag.x - 650 && left <= flag.x + 650)
+                require((direction < 0 && right < flag.x) || (direction > 0 && left > flag.x),
+                    "Checkpoint inside horizontal firing lane");
+        };
+        for (const auto& e : level.enemies) check(e.body, e.left, e.right + e.body.w, 0);
+        for (const auto& c : level.cannons) check(c.body, c.body.x, c.body.right(), c.direction);
+    }
+}
+// 分别模拟文字与双星射界，覆盖重生后首轮攻击和弹丸飞行时间。
+void checkFlagRespawnSimulation(const World& base) {
+    for (std::size_t index = 0; index < base.level.checkpoints.size(); ++index) {
+        const Rect& flag = base.level.checkpoints[index];
+        for (int avatar : {1, 3}) {
+            World sim = base;
+            for (auto& enemy : sim.level.enemies) enemy.avatar = avatar;
+            sim.checkpointActive = true;
+            sim.checkpointIndex = index;
+            sim.die(L"校验旗帜重生");
+            require(sim.respawn() && sim.player.grounded && sim.player.body.x == flag.x &&
+                sim.player.body.bottom() == flag.bottom(), "Failed to respawn on flag");
+            const int health = sim.health;
+            for (int tick = 0; tick < 720; ++tick) {
+                sim.update({}, FixedStep);
+                if (sim.dead || sim.health != health || sim.player.stun > 0.0f)
+                    throw std::runtime_error("Unsafe respawn: chapter=" + std::to_string(base.chapter + 1) +
+                        ", flag=" + std::to_string(index + 1) + ", avatar=" + std::to_string(avatar) +
+                        ", tick=" + std::to_string(tick));
+            }
+        }
+    }
+}
 void steps(World& w, int count, Input input = {}) { for (int i = 0; i < count; ++i) w.update(input, FixedStep); }
 void baitNearby(World& w) {
     // 用真实移动靠近至最小随机触发半径内，不修改陷阱参数或生命状态。
@@ -122,6 +182,18 @@ bool travelTo(World& world, float target) {
 }
 }
 void runExtendedTests() {
+    // 怪物形象会影响危险权重；多次独立生成，仅运行几何断言，不依赖路线重试。
+    for (int sample = 0; sample < 8; ++sample) {
+        for (int chapter = 0; chapter < 15; ++chapter) {
+            const Level layout = Level::campaign(chapter);
+            checkRoadHeights(layout);
+            checkFlagLanes(layout);
+            // 第三关有四名开局巡逻者和六名扩展段巡逻者，迁移后应全部能找到落点。
+            const int expected = chapter == 2 ? 10 : 6 + chapter * 6 / 14 + (layout.banStorm ? 1 : 0);
+            if (layout.enemies.size() < static_cast<std::size_t>(expected))
+                throw std::runtime_error("Missing safe patrols in chapter " + std::to_string(chapter + 1));
+        }
+    }
     // 两束主题激光占满第一块平台，整组夹击随地刺移除；第二组分数和引用正确前移。
     Level crowded{};
     crowded.platforms = {{0,100,100,20},{160,100,100,20}};
@@ -425,8 +497,10 @@ void runExtendedTests() {
             ("Chapter " + std::to_string(chapter + 1) + " opening must be crossable with a double jump").c_str());
     }
     // 第三组：子弹击败巡逻敌人并计分；从上方踩击也可以消灭敌人。
-    World enemy; enemy.load(2); const Rect enemyBoard = enemy.level.platforms[1];
-    enemy.player.body = {enemyBoard.x, enemyBoard.y - 28, 24, 28};
+    World enemy; enemy.load(2);
+    // 首旗附近的怪物会被迁移，按实际巡逻起点布置射击测试。
+    const Rect targetEnemy = enemy.level.enemies.front().body;
+    enemy.player.body = {targetEnemy.x - 45, targetEnemy.y, 24, 28};
     steps(enemy, 45, {false, false, false, true});
     require(!enemy.dead && !enemy.level.enemies[0].alive && enemy.scoring.total() >= 200, "Player shots must defeat enemies and grant reward");
     enemy.restart();
@@ -524,6 +598,7 @@ void runExtendedTests() {
         deep.player.body.x = deep.level.width - 600;
         deep.extendEndless();
     }
+    checkRoadHeights(deep.level);
     checkPlatformLimits(deep.level);
     bool avatars[4]{false, false, false, false};
     for (const auto& deepEnemy : deep.level.enemies)
@@ -556,6 +631,7 @@ void runExtendedTests() {
         // 非 BOSS 关还须满足距终点 >= 360px、至少间隔 3 块平台，且第二面旗帜至终点间至少有 2 个有效威胁。
         {
             World flags; flags.load(chapter);
+            checkFlagRespawnSimulation(flags);
             require(flags.level.checkpoints.size() == 2, "Each campaign level must use two checkpoints");
             require(flags.level.checkpoints[1].x > flags.level.checkpoints[0].x, "Checkpoint flags must advance along the level");
             const float finish = flags.level.checkpoints.back().x;

@@ -36,7 +36,7 @@ int endlessAvatar(std::size_t index) {
 }
 // 开局段的一块平台：与上一块平台右边的间距、顶面高度、平台宽度。
 // 十五关各写一张这样的台阶表，地形语言完全不同：长桥、高台、窄柱、深井、连续登高、V 形谷……
-// 硬约束：间距不超过 200 像素、上升不超过 62 像素（单跳 94、二段跳约 180），
+// 硬约束：间距不超过 205 像素、上升不超过 62 像素（单跳 94、二段跳约 180），
 // 否则只按“右 + 跳”的回归脚本会卡住。
 struct BaseStep {
     int gap;      // 距上一块平台右边的间距
@@ -67,11 +67,7 @@ struct StageSpec {
 
 // 十五张开局台阶表：每关一种完全不同的地形语言，玩家一进关就能看出来“这是哪一关”。
 // 表里第一项是离上一块平台右边的间距，第二项是顶面高度（越小越高），第三项是平台宽度。
-// 除了第 1 关（教学基准）和第 2 关，每关的**第一跳都要二段跳才过得去**，而且门槛分成三种：
-//   平断口  —— 同高跨 178~200 像素（单跳同高最多 163，够不到）；
-//   斜跳    —— 跨 145~160 同时抬升 66~80 像素（单跳这个高度只剩 111~139 像素）；
-//   纵跳    —— 抬升 106~112 像素（单跳最高 94，永远差一截）。
-// 写表时守住两条线：普通相邻平台间距 ≤200、上升 ≤62（单跳 94 像素、二段跳约 188 像素）。
+// 第 2～15 关用跨度配合最多 62 像素的抬升保留开局二段跳门槛。
 // 第 1 关（教学）不写表，直接沿用 tutorial() 的十块平台。
 
 // 2 断桥危机：出门先是一道必须二段跳才够得到的断口，之后是一串又窄又高的残柱，
@@ -80,18 +76,18 @@ const BaseStep StepsBreak[] = {
     {205, 528, 90}, {0, 495, 180}, {150, 505, 140}, {45, 470, 110}, {165, 498, 190},
     {55, 470, 130}, {120, 500, 160}, {40, 475, 110}, {90, 505, 220}};
 
-// 3 敌人来袭：开局先来一段“斜跳”——跨 150 像素同时抬升 72 像素，单跳的大约 129 像素够不到，
-// 必须先起跳、落到半空再补一次；过去之后才是抬到云上的宽平高台，留给正面战斗。
+// 3 敌人来袭：斜向二段跳接宽阔高台，给巡逻战斗留出空间。
 const BaseStep StepsPlateau[] = {
-    {150, 478, 120}, {10, 470, 130},
+    {164, 488, 116}, {0, 470, 130},
     {55, 452, 210}, {45, 400, 260},
     {58, 344, 300}, {52, 340, 290}, {56, 336, 320},
-    {52, 340, 300}, {56, 346, 280}, {52, 340, 260}};
+    {52, 340, 300}, {56, 346, 280}, {52, 340, 260},
+    // 旗台附近的人海巡逻迁往后段两块高台。
+    {56, 372, 230}, {52, 340, 240}};
 
-// 4 小心激光：开局是一堵“必须纵跳”的高崖——抬升 108 像素，单跳的 94 像素永远差一截，
-// 崖顶只有 110 宽；之后是高低交替的窄柱，光柱就插在柱间。
+// 4 小心激光：二段跳落上窄柱，之后在高低交替的柱间躲避光束。
 const BaseStep StepsPillars[] = {
-    {120, 442, 110}, {55, 428, 150},
+    {164, 488, 110}, {11, 428, 150},
     {78, 388, 120}, {92, 452, 110}, {86, 390, 118}, {94, 452, 108},
     {88, 392, 120}, {92, 452, 110}, {86, 390, 118}, {94, 448, 130}};
 
@@ -101,17 +97,15 @@ const BaseStep StepsArena[] = {
     {200, 526, 78}, {7, 508, 140},
     {55, 486, 300}, {50, 476, 300}, {48, 462, 320}, {46, 452, 300}};
 
-// 6 水平弹幕：开局斜着往下补一段（跨 160、抬升 66），再接到一块接一块的长桥上，
-// 桥面几乎没有落差，炮台横着打过来。
+// 6 水平弹幕：长桥分段错高，炮台沿各自桥面平射。
 const BaseStep StepsLongBridge[] = {
-    {160, 484, 100}, {25, 478, 130},
-    {44, 486, 320}, {40, 486, 320}, {42, 486, 320}, {40, 486, 320},
-    {44, 486, 320}, {40, 486, 320}, {42, 486, 320}};
+    {164, 488, 100}, {21, 478, 130},
+    {44, 486, 320}, {40, 458, 320}, {42, 486, 320}, {40, 458, 320},
+    {44, 486, 320}, {40, 458, 320}, {42, 486, 320}};
 
-// 7 隐藏拳头：开局是一台“竖井”——要原地二段跳上 112 像素高的窄台（宽 130），
-// 上去之后窄台阶一级级往上抬，地板的拳头把角色一路顶上去。
+// 7 隐藏拳头：斜跳接窄阶，隐藏拳头会把踩中地板的玩家弹起。
 const BaseStep StepsStairs[] = {
-    {130, 438, 130}, {25, 430, 150},
+    {164, 488, 121}, {0, 430, 150},
     {52, 396, 150}, {48, 370, 140}, {48, 346, 132}, {46, 324, 126},
     {44, 304, 120}, {44, 288, 115}, {42, 276, 110}, {40, 264, 120}};
 
@@ -122,10 +116,9 @@ const BaseStep StepsRidges[] = {
     {70, 452, 190}, {70, 402, 180}, {72, 352, 170}, {76, 306, 160},
     {78, 352, 170}, {76, 400, 165}, {74, 352, 175}, {72, 308, 185}};
 
-// 9 霓虹回廊：开局是斜跳中最高的一段（跨 145、抬升 80，等于半空补一手才够），
-// 之后中间一座小山，爬到顶再落下来。
+// 9 霓虹回廊：斜向缺口后是先升后降的小山。
 const BaseStep StepsHill[] = {
-    {145, 470, 115}, {25, 462, 130},
+    {164, 488, 115}, {6, 462, 130},
     {60, 404, 170}, {58, 364, 160}, {58, 344, 150}, {56, 348, 150},
     {58, 364, 155}, {58, 400, 160}, {60, 434, 170}, {58, 466, 180}};
 
@@ -135,10 +128,9 @@ const BaseStep StepsValley[] = {
     {60, 468, 190}, {62, 496, 180}, {64, 516, 170}, {66, 512, 160},
     {64, 490, 150}, {62, 464, 145}, {60, 436, 140}, {58, 408, 135}};
 
-// 11 苍崖逐风：开局要纵跳 110 像素上第一级崖（宽 105），之后八级连续登高，
-// 一直爬到接近画面顶部。
+// 11 苍崖逐风：越过开局断口，再沿台阶攀崖。
 const BaseStep StepsClimb[] = {
-    {115, 440, 105}, {60, 432, 150},
+    {164, 488, 105}, {11, 432, 150},
     {50, 396, 150}, {46, 368, 140}, {46, 342, 132}, {44, 318, 126},
     {42, 296, 120}, {42, 276, 116}, {40, 258, 112}, {40, 244, 118}};
 
@@ -148,28 +140,26 @@ const BaseStep StepsFracture[] = {
     {70, 478, 190}, {66, 496, 180}, {70, 514, 190}, {66, 524, 180},
     {70, 516, 190}, {66, 508, 180}, {70, 500, 190}, {60, 492, 240}};
 
-// 13 暗林猎场：开局斜跳 155 像素、抬升 74，过桥后宽台与窄杵交替，节奏忽宽忽窄。
+// 13 暗林猎场：斜跳过桥，随后宽台与窄柱交替。
 const BaseStep StepsMixed[] = {
-    {155, 476, 108}, {22, 470, 130},
+    {164, 488, 108}, {13, 470, 130},
     {58, 430, 230}, {84, 470, 96}, {58, 414, 240}, {88, 468, 92},
     {58, 412, 230}, {84, 470, 96}, {58, 412, 250}, {80, 462, 120}};
 
-// 14 光栅深井：开局要纵跳 106 像素上井沿（宽 122），之后整段沉进井里，
-// 后半段贴着画面底部走。
+// 14 光栅深井：二段跳上井沿，后半段沿井底行进。
 const BaseStep StepsWell[] = {
-    {125, 444, 122}, {36, 436, 150},
+    {164, 488, 119}, {0, 436, 150},
     {62, 458, 190}, {64, 480, 180}, {66, 500, 175}, {68, 514, 170},
     {66, 524, 165}, {64, 524, 170}, {62, 518, 175}, {60, 520, 200}};
 
-// 15 终焉：封禁王座：开局是本作最后一道纵跳（跨 135、抬升 111），
-// 上去之后先抬到高处，再一跌到底，最后一步登回。
+// 15 终焉：斜跳接高台，沿连续起伏的地形抵达王座。
 const BaseStep StepsFinale[] = {
-    {135, 439, 118}, {30, 432, 150},
+    {164, 488, 118}, {1, 432, 150},
     {60, 400, 240}, {52, 360, 220}, {50, 320, 200}, {54, 356, 190},
     {56, 400, 200}, {54, 444, 210}, {52, 484, 220}, {50, 512, 230}};
 
 // 十五张身份卡，同时是一张难度阶梯：间距 62→106、宽度 225→135、段数 6→13、怪物 6→12。
-// 第 1 关是教学基准（平台位置与机关完全沿用 tutorial()），从第 2 关起整张开局台阶表都被替换，
+// 第 1 关是教学基准（从 tutorial() 读取平台与机关），从第 2 关起整张开局台阶表都被替换，
 // 平台数量、宽窄、坡度走向都不一样，相邻平台依然保证单跳或二段跳能上去。
 const StageSpec Stages[15] = {
     // 1 小试牛刀：教学基准，不参与难度递增。
@@ -178,26 +168,26 @@ const StageSpec Stages[15] = {
      nullptr, 0, 0u, false},
     // 2 断桥危机：整条路线都是断桥，踩上去就塌，只能不停地往前跳。
     {L"断桥危机", L"二段跳过断口 / 窄残柱", L"出门那道断口单跳够不到，先按 W 再在半空按一次 W；踩上裂纹桥面会塌。", 1,
-     {72.0f, 66.0f, 72.0f}, {205.0f, 192.0f, 218.0f}, {380, 345, 310, 345, 380, 415}, 6,
+     {72.0f, 66.0f, 72.0f}, {205.0f, 192.0f, 218.0f}, {380, 345, 310, 345, 380, 415}, 10,
      StepsBreak, static_cast<int>(std::size(StepsBreak)), (1u << 3) | (1u << 5) | (1u << 7), false},
     // 3 敌人来袭：开局斜跳上台，之后平台最宽、机关最少，压力全部来自成排巡逻的敌人。
     {L"敌人来袭", L"斜跳上台 / 人海巡逻", L"开局那道斜口要斜着二段跳；巡逻者成排出现，踩头或用 J 射击清场。", 2,
      {76.0f, 70.0f, 76.0f}, {200.0f, 188.0f, 212.0f}, {385, 345, 305, 345, 385, 425}, 7,
      StepsPlateau, static_cast<int>(std::size(StepsPlateau)), 0u, false},
-    // 4 小心激光：开局要纵跳上高崖，之后几乎只有光柱，节奏全在“亮起/熄灭”的窗口上。
-    {L"小心激光", L"纵跳高崖 / 错峰光栅", L"开局那道高崖单跳差一截，要二段跳；光柱亮起致命、熄灭可过。", 3,
+    // 4 小心激光：开局要斜跳上高崖，之后几乎只有光柱，节奏全在“亮起/熄灭”的窗口上。
+    {L"小心激光", L"斜跳高崖 / 错峰光栅", L"开局那道高崖单跳差一截，要二段跳；光柱亮起致命、熄灭可过。", 3,
      {80.0f, 74.0f, 80.0f}, {195.0f, 184.0f, 206.0f}, {380, 310, 350, 390, 430, 400}, 7,
      StepsPillars, static_cast<int>(std::size(StepsPillars)), 0u, false},
     // 5 终章：BOSS战：开局是全作最远的平断口，之后平台加宽成竞技场，结尾可选挑战 BOSS。
     {L"终章：BOSS战", L"最远断口 / 竞技场", L"开局那道断口是全作最远的，必须二段跳；尽头有 BOSS 弹幕，打不过可以绕。", 4,
-     {84.0f, 78.0f, 84.0f}, {190.0f, 180.0f, 200.0f}, {370, 340, 370, 410, 450, 410}, 8,
+     {84.0f, 78.0f, 84.0f}, {190.0f, 180.0f, 200.0f}, {370, 340, 370, 410, 450, 410}, 11,
      StepsArena, static_cast<int>(std::size(StepsArena)), 0u, false},
     // 6 水平弹幕：开局斜跳下补一段，桥面连成一条，炮台按固定周期平射，考验贴地冲刺。
     {L"水平弹幕", L"斜跳落桥 / 长桥炮阵", L"开局斜跳要补一次二段跳；长桥上的炮台按周期平射，贴地冲刺躲子弹。", 3,
-     {88.0f, 80.0f, 88.0f}, {185.0f, 176.0f, 195.0f}, {400, 395, 390, 395, 400, 405}, 8,
+     {88.0f, 80.0f, 88.0f}, {185.0f, 176.0f, 195.0f}, {400, 372, 390, 418, 390, 362}, 8,
      StepsLongBridge, static_cast<int>(std::size(StepsLongBridge)), 0u, false},
-    // 7 隐藏拳头：开局是竖井纵跳，之后平台收窄，主要靠地板里的拳头把角色弹过去。
-    {L"隐藏拳头", L"竖井纵跳 / 拳台弹射", L"开局要原地二段跳上窄台；踩到地板接缝会被拳头顶上天，落点提前想好。", 0,
+    // 7 隐藏拳头：开局是竖井斜跳，之后平台收窄，主要靠地板里的拳头把角色弹过去。
+    {L"隐藏拳头", L"竖井斜跳 / 拳台弹射", L"开局要向前二段跳上窄台；踩到地板接缝会被拳头顶上天，落点提前想好。", 0,
      {90.0f, 82.0f, 90.0f}, {180.0f, 172.0f, 190.0f}, {330, 300, 330, 370, 410, 370}, 9,
      StepsStairs, static_cast<int>(std::size(StepsStairs)), 0u, false},
     // 8 伏击林径：开局一道宽断口，之后地面基本安全，威胁全部来自头顶的倒挂尖刺与预警落刺。
@@ -212,24 +202,24 @@ const StageSpec Stages[15] = {
     {L"熔心终局", L"断口入谷 / 下沉再爬升", L"开局断口要二段跳；深谷下沉再爬升，落差很大，先等机关缺口。", 2,
      {96.0f, 88.0f, 96.0f}, {168.0f, 160.0f, 178.0f}, {470, 430, 390, 350, 390, 430}, 10,
      StepsValley, static_cast<int>(std::size(StepsValley)), 0u, false},
-    // 11 苍崖逐风：开局纵跳上崖，之后每块平台都比前一块高，一路向上攀崖，崖壁不断掉落尖刺。
-    {L"苍崖逐风", L"纵跳上崖 / 连续登高", L"开局那面崖要二段跳；一路向上攀崖，落刺不断，别在崖边停留。", 4,
+    // 11 苍崖逐风：开局斜跳上崖，之后每块平台都比前一块高，一路向上攀崖，崖壁不断掉落尖刺。
+    {L"苍崖逐风", L"斜跳上崖 / 连续登高", L"开局那面崖要二段跳；一路向上攀崖，落刺不断，别在崖边停留。", 4,
      {98.0f, 90.0f, 98.0f}, {164.0f, 156.0f, 174.0f}, {420, 380, 340, 300, 260, 290}, 11,
      StepsClimb, static_cast<int>(std::size(StepsClimb)), 0u, false},
     // 12 残桥悬梯：开局平断口，一路向下再回环，脆板与落刺同时逼你保持移动。
     {L"残桥悬梯", L"断口残梯 / 脆板下坠", L"开局断口要二段跳；下坠的残梯与脆板踩过即塌，只能一直往前。", 3,
-     {100.0f, 92.0f, 100.0f}, {160.0f, 152.0f, 170.0f}, {520, 470, 420, 380, 420, 470}, 11,
+     {100.0f, 92.0f, 100.0f}, {160.0f, 152.0f, 170.0f}, {520, 470, 420, 380, 420, 470}, 16,
      StepsFracture, static_cast<int>(std::size(StepsFracture)), (1u << 3) | (1u << 5) | (1u << 7), true},
     // 13 暗林猎场：开局斜跳，敌人与三种陷阱混编，是终焉前的综合演练。
     {L"暗林猎场", L"斜跳过林 / 敌人与陷阱", L"开局那道斜坡要二段跳；巡逻者、落刺和倒挂尖刺混在一起，先清再走。", 0,
      {102.0f, 94.0f, 102.0f}, {156.0f, 148.0f, 166.0f}, {390, 350, 390, 430, 390, 350}, 12,
      StepsMixed, static_cast<int>(std::size(StepsMixed)), 0u, false},
-    // 14 光栅深井：开局纵跳上井沿，井形地形配双列错峰光栅，是全作对时机要求最苛刻的一关。
-    {L"光栅深井", L"纵跳井沿 / 双列错峰", L"开局井沿要二段跳；井底双列光栅错峰闪烁，找同时熄灭的窗口。", 1,
+    // 14 光栅深井：开局斜跳上井沿，井形地形配双列错峰光栅，是全作对时机要求最苛刻的一关。
+    {L"光栅深井", L"斜跳井沿 / 双列错峰", L"开局井沿要二段跳；井底双列光栅错峰闪烁，找同时熄灭的窗口。", 1,
      {104.0f, 96.0f, 104.0f}, {150.0f, 142.0f, 160.0f}, {360, 400, 440, 480, 440, 400}, 12,
      StepsWell, static_cast<int>(std::size(StepsWell)), 0u, false},
-    // 15 终焉：封禁王座：开局最后一道纵跳，五类机关综合 + BOSS 门 + 守门 Claude，难度最高。
-    {L"终焉：封禁王座", L"纵跳开篇 / BOSS 守门", L"开局那道崖要二段跳；综合机关加 BOSS 门，击败 BOSS 才能进终点。", 2,
+    // 15 终焉：封禁王座：开局最后一道斜跳，五类机关综合 + BOSS 门 + 守门 Claude，难度最高。
+    {L"终焉：封禁王座", L"斜跳开篇 / BOSS 守门", L"开局那道崖要二段跳；综合机关加 BOSS 门，击败 BOSS 才能进终点。", 2,
      {106.0f, 98.0f, 106.0f}, {145.0f, 135.0f, 155.0f}, {400, 360, 320, 360, 400, 440}, 13,
      StepsFinale, static_cast<int>(std::size(StepsFinale)), 0u, false},
 };
@@ -294,13 +284,16 @@ void addFist(Level& level, std::size_t index, float offset) {
     level.fists.push_back({{level.platforms[index].x + offset, platformTop(level, index) - 4.0f, 32, 4}});
 }
 
-// 巡逻者：站在平台顶面来回走，左右边界留在平台内部，避免掉下平台。
-void addPatrol(Level& level, std::size_t index, float offset) {
-    if (index >= level.platforms.size()) return;
-    const Rect& platform = level.platforms[index];
+// 初始站位与巡逻两端共用同一个构造入口，供放置、迁移与射界预检使用。
+Enemy patrolOn(const Rect& platform, float offset) {
     const float left = platform.x + 20.0f;
-    const float right = std::max(left + 24.0f, platform.right() - 40.0f);
-    level.enemies.push_back({{platform.x + offset, platform.y - 28.0f, 26, 28}, left, right});
+    const float right = std::max(left, platform.right() - 40.0f);
+    const float x = std::clamp(platform.x + offset, left, right);
+    return {{x, platform.y - 28.0f, 26, 28}, left, right};
+}
+
+void addPatrol(Level& level, std::size_t index, float offset) {
+    if (index < level.platforms.size()) level.enemies.push_back(patrolOn(level.platforms[index], offset));
 }
 
 // 某块平台是不是断桥（踩上去会坍塌）。断桥上不允许摆放任何东西。
@@ -351,6 +344,31 @@ bool holdsCampaignFlag(const Level& level, const Rect& platform) {
     return false;
 }
 
+// 从已定型的前两块推算下一块顶面。触及视口边界时反向修正，不消耗随机数。
+float nextRoadHeight(const std::vector<Rect>& platforms, std::size_t index, float wanted, bool arenaEntry = false) {
+    const float last = platforms[index - 1].y;
+    const float low = std::max(240.0f, last - 62.0f);
+    const float high = std::min(528.0f, last + 65.0f);
+    const float y = std::clamp(wanted, low, high);
+    if (index < 2) return y;
+    const float earlier = platforms[index - 2].y;
+    if (std::max({earlier, last, y}) - std::min({earlier, last, y}) >= 24.0f &&
+        (!arenaEntry || std::abs(y - last) >= 24.0f)) return y;
+    const float step = last >= earlier ? -28.0f : 28.0f;
+    const float alternate = last + step;
+    return alternate >= low && alternate <= high ? alternate : last - step;
+}
+
+// 教学关预置了绝对坐标的尖刺与顶部机关，其余机关和敌人在台面定型后才按台面生成。
+void snapBaseProps(Level& level, const Rect& platform, float offsetY) {
+    if (offsetY == 0) return;
+    auto followPlatform = [&](Rect& body) {
+        if (body.x >= platform.x && body.x < platform.right()) body.y += offsetY;
+    };
+    for (auto& spike : level.spikes) followPlatform(spike);
+    for (auto& trap : level.overheadTraps) followPlatform(trap.body);
+}
+
 // 套用身份卡：先登记断桥位，再把第 1 块起的开局平台整体换成这张台阶表。
 // 只有第 0 块出生台保持教学关的位置（弹簧与高路的入口正好压在它上面），
 // 从第 1 块落脚板开始全部由台阶表决定：起跳距离、抬升高度、板面宽窄逐关不同，
@@ -360,15 +378,23 @@ bool holdsCampaignFlag(const Level& level, const Rect& platform) {
 void buildBaseLayout(Level& level, const StageSpec& spec) {
     for (std::size_t index = 0; index < 10; ++index)
         if (spec.fragileBase & (1u << index)) level.fragile.push_back({index});
-    // 第 1 关（教学基准）不写台阶表，十块平台原样保留。
-    if (spec.steps == nullptr) return;
+    // 教学关保留原台面的水平位置，并将旧机关吸附到修正后的台面。
+    if (spec.steps == nullptr) {
+        for (std::size_t i = 1; i < level.platforms.size(); ++i) {
+            Rect& p = level.platforms[i];
+            const float y = nextRoadHeight(level.platforms, i, p.y);
+            snapBaseProps(level, p, y - p.y);
+            p.y = y;
+        }
+        return;
+    }
     level.platforms.resize(1);
     level.platformScores.resize(1);
     for (int i = 0; i < spec.stepCount; ++i) {
         const BaseStep& step = spec.steps[i];
         const Rect& previous = level.platforms.back();
         const float x = previous.right() + static_cast<float>(step.gap);
-        const float y = std::clamp(static_cast<float>(step.y), 240.0f, 528.0f);
+        const float y = nextRoadHeight(level.platforms, level.platforms.size(), static_cast<float>(step.y));
         const float w = std::max(80.0f, static_cast<float>(step.width));
         level.platforms.push_back({x, y, w, 24});
         level.platformScores.push_back(200);
@@ -377,15 +403,19 @@ void buildBaseLayout(Level& level, const StageSpec& spec) {
 
 // 扩展段只负责铺路：先生成全部平台与断桥标记，机关、巡逻怪与后置动态旗帜随后分阶段独立装配。
 void buildCampaignExpansion(Level& level, const StageSpec& spec, int stage) {
-    // 扩展段的第一块平台要接得上开局段的最后一块：台阶表的收尾高度和扩展段高度循环
-    // 可能差得比较远（例如第 11 关收在最高处、扩展段从低处起），这里夹一次高度，
-    // 保证“从最后一块开局平台往前跳”始终够得着。
-    const Rect& baseTail = level.platforms.back();
+    const bool arena = (stage + 1) % 5 == 0;
+    const int arenaStart = spec.count - 3;
     for (int i = 0; i < spec.count; ++i) {
         const float spacing = spec.gaps[i % 3];
         const float x = level.platforms.back().right() + spacing;
-        float y = static_cast<float>(spec.heights[i % 6]);
-        if (i == 0) y = std::clamp(y, baseTail.y - 60.0f, baseTail.y + 180.0f);
+        // 跑道入口预留一次真实高差，只有最后三块彼此之间可以全平。
+        float y = level.platforms.back().y;
+        if (!arena || i <= arenaStart) {
+            const bool enteringRunway = arena && i == arenaStart;
+            const int heightStep = enteringRunway ? spec.count - 1 : i;
+            y = nextRoadHeight(level.platforms, level.platforms.size(),
+                static_cast<float>(spec.heights[heightStep % 6]), enteringRunway);
+        }
         const float width = spec.widths[i % 3];
         level.platforms.push_back({x, y, width, 24});
         level.platformScores.push_back(250);
@@ -449,7 +479,7 @@ void addBaseHazards(Level& level, int stage, int difficulty) {
         addPatrol(level, 3, hazardOffset(level, 3, 0.45f));
         break;
     case 5:
-        // 水平弹幕：一条几乎无落差的长桥，三门炮台按周期平射，考验贴地冲刺。
+        // 水平弹幕：一条分段错高的长桥，三门炮台按周期平射，考验贴地冲刺。
         addCannon(level, 2, 90.0f, 2.6f);
         addCannon(level, 5, 150.0f, 2.8f);
         addCannon(level, 8, 130.0f, 2.4f);
@@ -638,6 +668,52 @@ void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t fir
     }
 }
 
+// 旗台与左右各一台组成禁放区；其外还要检查弹道是否可能从任意巡逻位置穿过旗帜。
+struct FlagZone {
+    float x, ground, leftEdge, rightEdge;
+
+    bool threatenedBy(float left, float right, const Rect& body, int direction = 0) const {
+        if (right > leftEdge && left < rightEdge) return true;
+        // 旗帜与角色宽 24、炮口左偏 12，右侧放宽到 +686 以覆盖整段 650 像素射程与旗面宽度。
+        if (right < x - 650.0f || left > x + 686.0f ||
+            body.bottom() < ground - 56.0f || body.y > ground + 16.0f) return false;
+        return direction == 0 || (direction > 0 ? left <= x + 24.0f : right >= x);
+    }
+
+    bool unsafe(const Enemy& enemy) const {
+        return threatenedBy(std::min(enemy.left, enemy.body.x),
+            std::max(enemy.right + enemy.body.w, enemy.body.right()), enemy.body);
+    }
+
+    bool unsafe(const HorizontalCannon& cannon) const {
+        return threatenedBy(cannon.body.x, cannon.body.right(), cannon.body, cannon.direction);
+    }
+};
+
+FlagZone flagZone(const Level& level, std::size_t i, float x) {
+    return {x, level.platforms[i].y, level.platforms[i == 0 ? 0 : i - 1].x,
+        level.platforms[std::min(i + 1, level.platforms.size() - 1)].right()};
+}
+
+std::vector<FlagZone> checkpointZones(const Level& level) {
+    std::vector<FlagZone> zones;
+    for (const Rect& flag : level.checkpoints) {
+        for (std::size_t i = 0; i < level.platforms.size(); ++i) {
+            const Rect& p = level.platforms[i];
+            if (flag.x >= p.x && flag.right() <= p.right()) {
+                zones.push_back(flagZone(level, i, flag.x));
+                break;
+            }
+        }
+    }
+    return zones;
+}
+
+template<class Threat>
+bool safeForFlags(const std::vector<FlagZone>& zones, const Threat& threat) {
+    return std::none_of(zones.begin(), zones.end(), [&](const FlagZone& z) { return z.unsafe(threat); });
+}
+
 // 用出生点和终点作为两端边界，按候选落点到最近巡逻中心的距离选址。
 auto mostIsolatedPlatform(const Level& level, const std::vector<std::size_t>& candidates) {
     auto spacing = [&](std::size_t index) {
@@ -654,7 +730,7 @@ auto mostIsolatedPlatform(const Level& level, const std::vector<std::size_t>& ca
 
 // 数量兜底：沿主路中段向后均匀补足到目标怪物数。
 // 出生区与星羽支线回落平台（前 3 块平台）留出安全区，断桥不摆巡逻者；非 BOSS 关终点前安全区收紧至 180 像素。
-void ensureEnemyCount(Level& level, int target) {
+void ensureEnemyCount(Level& level, int target, const std::vector<FlagZone>& zones) {
     const float goalSafeMargin = level.boss ? 420.0f : 180.0f;
     std::vector<std::size_t> candidates;
     for (std::size_t index = 3; index + 1 < level.platforms.size(); ++index) {
@@ -663,7 +739,7 @@ void ensureEnemyCount(Level& level, int target) {
         if (platform.w < 96.0f) continue;
         if (platform.x < level.spawnX + 300.0f) continue;
         if (platform.right() > level.goal.x - goalSafeMargin) continue;
-        if (holdsCampaignFlag(level, platform)) continue;
+        if (holdsCampaignFlag(level, platform) || !safeForFlags(zones, patrolOn(platform, platform.w * 0.55f))) continue;
         const bool occupied = std::any_of(level.enemies.begin(), level.enemies.end(), [&](const Enemy& enemy) {
             return enemy.body.x < platform.right() && enemy.body.x + enemy.body.w > platform.x;
         });
@@ -775,7 +851,7 @@ bool platformHasEnemy(const Level& level, std::size_t platformIndex) {
 }
 
 // 在候选实体平台上寻找无重叠机关/敌人的安全旗帜横坐标：避开伸缩刺随机触发圈、落刺下落柱、锯轮扫掠区与各类贴地机关。
-bool findSafeFlagX(const Level& level, std::size_t platformIndex, float preferredX, float minAllowedX, float maxAllowedX, float& outX) {
+bool findSafeFlagX(const Level& level, std::size_t platformIndex, float preferredX, float minAllowedX, float maxAllowedX, float& outX, bool requireClear) {
     if (platformIndex + 1 >= level.platforms.size()) return false;
     if (isFragileIndex(level, platformIndex) || platformHasEnemy(level, platformIndex)) return false;
     const Rect& p = level.platforms[platformIndex];
@@ -784,6 +860,11 @@ bool findSafeFlagX(const Level& level, std::size_t platformIndex, float preferre
     if (low > high) return false;
 
     auto spotSafe = [&](float fx) {
+        if (requireClear) {
+            const FlagZone zone = flagZone(level, platformIndex, fx);
+            for (const auto& e : level.enemies) if (zone.unsafe(e)) return false;
+            for (const auto& c : level.cannons) if (zone.unsafe(c)) return false;
+        }
         const Rect flag{fx, p.y - 44.0f, 24.0f, 44.0f};
         // 伸缩地刺最大随机触发半径为 15 像素，留出 20 像素安全余量保证重生不诱发尖刺。
         const Rect spikeGuard{fx - 20.0f, p.y - 152.0f, 64.0f, 152.0f};
@@ -896,18 +977,22 @@ std::size_t placeCampaignCheckpoints(Level& level) {
     float firstX = level.spawnX;
     float bestFirstDist = 1.0e9f;
     bool foundFirst = false;
-    for (std::size_t i = 0; i + 1 < level.platforms.size(); ++i) {
-        const Rect& p = level.platforms[i];
-        if (p.x > 850.0f && foundFirst) break;
-        float candidateX = 0.0f;
-        if (!findSafeFlagX(level, i, WantedFirstX, 0.0f, level.goal.x - 600.0f, candidateX)) continue;
-        const float dist = std::abs(candidateX - WantedFirstX);
-        if (dist < bestFirstDist) {
-            bestFirstDist = dist;
-            firstPlatform = i;
-            firstX = candidateX;
-            foundFirst = true;
+    for (bool requireClear : {true, false}) {
+        for (std::size_t i = 0; i + 1 < level.platforms.size(); ++i) {
+            const Rect& p = level.platforms[i];
+            if (p.x > 850.0f) break;
+            if (i == 0) continue;
+            float candidateX = 0.0f;
+            if (!findSafeFlagX(level, i, WantedFirstX, 0.0f, level.goal.x - 600.0f, candidateX, requireClear)) continue;
+            const float dist = std::abs(candidateX - WantedFirstX);
+            if (dist < bestFirstDist) {
+                bestFirstDist = dist;
+                firstPlatform = i;
+                firstX = candidateX;
+                foundFirst = true;
+            }
         }
+        if (foundFirst) break;
     }
     if (!foundFirst) {
         firstPlatform = 0;
@@ -919,58 +1004,61 @@ std::size_t placeCampaignCheckpoints(Level& level) {
     float secondX = firstX;
     bool foundSecond = false;
 
-    if (level.boss) {
-        // BOSS 警戒触发线为 bossBody.x - 385，同时满足距终点不少于 600 像素（严格小于 goal.x - 600 兼容既有回归边界）。
-        const float bossTriggerLeft = level.bossBody.x - 385.0f - 24.0f;
-        const float maxAllowedX = std::min(bossTriggerLeft, level.goal.x - 601.0f);
-        const float minAllowedX = firstX + 450.0f;
-        for (std::size_t i = level.platforms.size() - 1; i > firstPlatform; --i) {
-            if (i + 1 >= level.platforms.size()) continue;
-            float candidateX = 0.0f;
-            if (!findSafeFlagX(level, i, maxAllowedX, minAllowedX, maxAllowedX, candidateX)) continue;
-            secondPlatform = i;
-            secondX = candidateX;
-            foundSecond = true;
-            break;
-        }
-    } else {
-        const auto nodes = collectDangerNodes(level);
-        int totalDanger = 0;
-        for (const auto& node : nodes) totalDanger += node.score;
-        totalDanger = std::max(1, totalDanger);
-
-        const float firstCenter = firstX + 12.0f;
-        const float minAllowedX = firstX + 450.0f;
-        const float maxAllowedX = level.goal.x - 360.0f;
-        float bestCost = 1.0e9f;
-
-        // 与终点所在平台之间至少间隔 3 块平台，即候选下标 i 满足 i + 5 <= platforms.size()。
-        for (std::size_t i = firstPlatform + 1; i + 5 <= level.platforms.size(); ++i) {
-            const Rect& p = level.platforms[i];
-            float candidateX = 0.0f;
-            if (!findSafeFlagX(level, i, p.x + p.w * 0.35f, minAllowedX, maxAllowedX, candidateX)) continue;
-
-            const float secondCenter = candidateX + 12.0f;
-            int segmentDanger = 0;
-            for (const auto& node : nodes) {
-                if (node.platformOwner == static_cast<int>(i)) {
-                    segmentDanger += node.score;
-                } else if (node.x > firstCenter && node.x <= secondCenter) {
-                    segmentDanger += node.score;
-                }
-            }
-            const float ratio = static_cast<float>(segmentDanger) / static_cast<float>(totalDanger);
-            const float bandDist = ratio < 0.55f ? (0.55f - ratio) : (ratio > 0.60f ? (ratio - 0.60f) : 0.0f);
-            const float midDist = std::abs(ratio - 0.575f);
-            const float cleanBonus = countPlatformHazardSlots(level, i) == 0 ? 0.0f : 0.005f;
-            const float cost = bandDist + midDist * 0.05f + cleanBonus;
-            if (cost < bestCost) {
-                bestCost = cost;
+    for (bool requireClear : {true, false}) {
+        if (level.boss) {
+            // BOSS 警戒触发线为 bossBody.x - 385，同时满足距终点不少于 600 像素（严格小于 goal.x - 600 兼容既有回归边界）。
+            const float bossTriggerLeft = level.bossBody.x - 385.0f - 24.0f;
+            const float maxAllowedX = std::min(bossTriggerLeft, level.goal.x - 601.0f);
+            const float minAllowedX = firstX + 450.0f;
+            for (std::size_t i = level.platforms.size() - 1; i > firstPlatform; --i) {
+                if (i + 1 >= level.platforms.size()) continue;
+                float candidateX = 0.0f;
+                if (!findSafeFlagX(level, i, maxAllowedX, minAllowedX, maxAllowedX, candidateX, requireClear)) continue;
                 secondPlatform = i;
                 secondX = candidateX;
                 foundSecond = true;
+                break;
+            }
+        } else {
+            const auto nodes = collectDangerNodes(level);
+            int totalDanger = 0;
+            for (const auto& node : nodes) totalDanger += node.score;
+            totalDanger = std::max(1, totalDanger);
+
+            const float firstCenter = firstX + 12.0f;
+            const float minAllowedX = firstX + 450.0f;
+            const float maxAllowedX = level.goal.x - 360.0f;
+            float bestCost = 1.0e9f;
+
+            // 与终点所在平台之间至少间隔 3 块平台，即候选下标 i 满足 i + 5 <= platforms.size()。
+            for (std::size_t i = firstPlatform + 1; i + 5 <= level.platforms.size(); ++i) {
+                const Rect& p = level.platforms[i];
+                float candidateX = 0.0f;
+                if (!findSafeFlagX(level, i, p.x + p.w * 0.35f, minAllowedX, maxAllowedX, candidateX, requireClear)) continue;
+
+                const float secondCenter = candidateX + 12.0f;
+                int segmentDanger = 0;
+                for (const auto& node : nodes) {
+                    if (node.platformOwner == static_cast<int>(i)) {
+                        segmentDanger += node.score;
+                    } else if (node.x > firstCenter && node.x <= secondCenter) {
+                        segmentDanger += node.score;
+                    }
+                }
+                const float ratio = static_cast<float>(segmentDanger) / static_cast<float>(totalDanger);
+                const float bandDist = ratio < 0.55f ? (0.55f - ratio) : (ratio > 0.60f ? (ratio - 0.60f) : 0.0f);
+                const float midDist = std::abs(ratio - 0.575f);
+                const float cleanBonus = countPlatformHazardSlots(level, i) == 0 ? 0.0f : 0.005f;
+                const float cost = bandDist + midDist * 0.05f + cleanBonus;
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    secondPlatform = i;
+                    secondX = candidateX;
+                    foundSecond = true;
+                }
             }
         }
+        if (foundSecond) break;
     }
 
     if (foundSecond) {
@@ -1020,7 +1108,7 @@ int countEffectiveTailThreats(const Level& level, float afterX, float beforeX) {
 
 // 消除非 BOSS 关末段真空：若第二面旗帜到终点门之间的有效威胁不足 2 个，
 // 自动在第二面旗帜之后、终点之前的非断桥实体平台上补充 1～2 个巡逻怪或本关适配机关（不与旗帜同台、单台最多 2 机关）。
-void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform) {
+void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform, const std::vector<FlagZone>& zones) {
     if (level.boss || level.checkpoints.size() < 2) return;
     const float afterX = level.checkpoints[1].right();
     const float beforeX = level.goal.x;
@@ -1034,7 +1122,7 @@ void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform) 
             if (isFragileIndex(level, idx) || holdsCampaignFlag(level, level.platforms[idx])) continue;
             const Rect& p = level.platforms[idx];
             if (p.w < 96.0f || p.right() > level.goal.x - 180.0f) continue;
-            if (platformHasEnemy(level, idx)) continue;
+            if (platformHasEnemy(level, idx) || !safeForFlags(zones, patrolOn(p, p.w * 0.55f))) continue;
             candidates.push_back(idx);
         }
         if (!candidates.empty()) {
@@ -1055,7 +1143,8 @@ void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform) 
                 addSpikePair(level, idx, offset, 120);
             } else if (stage == 5) {
                 const float offset = std::max(64.0f, p.w - 44.0f);
-                if (!fitsHazardBudgetEverywhere(level, {p.x + offset, p.y - 24.0f, 24.0f, 24.0f})) continue;
+                const HorizontalCannon cannon{{p.x + offset, p.y - 24.0f, 24, 24}, -1, 2.6f};
+                if (!safeForFlags(zones, cannon) || !fitsHazardBudgetEverywhere(level, cannon.body)) continue;
                 addCannon(level, idx, offset, 2.6f);
             } else {
                 const float offset = hazardOffset(level, idx, 0.5f);
@@ -1208,11 +1297,6 @@ Level Level::campaign(int index) {
         result.width = result.platforms.back().right();
         result.bossBody = {result.goal.x + 40.0f, result.goal.y + result.goal.h - 72.0f, 56, 72};
         result.bossGate = stage == 14;
-        // 竞技场与前两段平台拉平成同一条跑道：玩家能从竞技场外同高度远程点掉 BOSS，
-        // 也让“冲进竞技场”这段不需要额外跳台阶，节奏更干脆。
-        for (std::size_t arenaIndex = result.platforms.size() >= 3 ? result.platforms.size() - 3 : 0;
-            arenaIndex + 1 < result.platforms.size(); ++arenaIndex)
-            result.platforms[arenaIndex].y = result.platforms.back().y;
     }
     // 第四步：先清空教学关默认旗帜，依次铺设开局与扩展段机关、补充巡逻敌人、分配形象，
     // 再执行单平台最多 2 机关限额裁剪与断桥清理；终焉关的守门 Claude 一并在此阶段就位。
@@ -1221,7 +1305,7 @@ Level Level::campaign(int index) {
     addCampaignHazards(result, stage, difficulty, baseCount);
     // 先预留两块可放旗帜的落脚台，补怪后再根据最终危险分重新选旗。
     placeCampaignCheckpoints(result);
-    ensureEnemyCount(result, enemyTarget);
+    ensureEnemyCount(result, enemyTarget, checkpointZones(result));
     assignAvatars(result, stage);
     result.limitPlatformHazards(stage);
     sanitizeFragile(result);
@@ -1233,7 +1317,25 @@ Level Level::campaign(int index) {
     // 第五步：在地形、断桥、机关与怪物全部确定后，按动态危险权重或 BOSS 警戒线定位两面存档旗帜，
     // 并检查非 BOSS 关第二面旗帜至终点门之间的有效威胁数，不足 2 个时自动在安全实体平台上补齐。
     const std::size_t secondFlagPlatform = placeCampaignCheckpoints(result);
-    ensureTailThreats(result, stage, secondFlagPlatform);
+    const auto zones = checkpointZones(result);
+    // 只有没有天然净空候选时才需要迁移。迁移时沿用原形象，补怪位置同样检查两面旗。
+    std::vector<int> displaced;
+    result.enemies.erase(std::remove_if(result.enemies.begin(), result.enemies.end(), [&](const Enemy& e) {
+        if (safeForFlags(zones, e)) return false;
+        displaced.push_back(e.avatar);
+        return true;
+    }), result.enemies.end());
+    result.cannons.erase(std::remove_if(result.cannons.begin(), result.cannons.end(),
+        [&](const HorizontalCannon& c) { return !safeForFlags(zones, c); }), result.cannons.end());
+    const auto kept = result.enemies.size();
+    const int target = std::max(enemyTarget + (result.banStorm ? 1 : 0), static_cast<int>(kept + displaced.size()));
+    ensureEnemyCount(result, target, zones);
+    bool hasFinalGpt = std::any_of(result.enemies.begin(), result.enemies.end(),
+        [](const Enemy& enemy) { return enemy.avatar == 1; });
+    for (std::size_t i = kept; i < result.enemies.size(); ++i) {
+        result.enemies[i].avatar = i - kept < displaced.size() ? displaced[i - kept] : rollStageAvatar(stage, hasFinalGpt);
+    }
+    ensureTailThreats(result, stage, secondFlagPlatform, zones);
     // 第六步：金币最后统一补齐；断桥上的金币会随桥面消失，所以直接跳过。
     for (std::size_t i = 0; i < result.platforms.size(); ++i)
         if (!isFragileIndex(result, i)) addRoadCoins(result, i);
@@ -1278,7 +1380,7 @@ void World::extendEndless() {
         const float heights[]{500, 440, 400, 460, 520, 430, 480};
         const float widths[]{180, 210, 200, 170, 220};
         const float x = level.platforms.back().right() + (index % 4 == 0 ? 80 : 60);
-        const float y = heights[(index - 1) % 7];
+        const float y = nextRoadHeight(level.platforms, index, heights[(index - 1) % 7]);
         const float width = widths[index % 5];
         level.platforms.push_back({x, y, width, 24});
         level.platformScores.push_back(100);
