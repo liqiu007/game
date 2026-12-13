@@ -9,12 +9,13 @@ void requireStar(bool value, const char* message) { if (!value) throw std::runti
 }
 void runStarTests() {
     // 第一组：每关枚举八种条件组合，确认不是必须先取得前一星才能取得后一星。
+    // 按玩家看到的关号列出限时，0 表示第一星不计时。用独立的目标值检查压线和超时一帧。
+    constexpr int limits[] = {60, 0, 0, 0, 0, 90, 85, 100, 0, 0, 0, 0, 0, 75, 0};
     for (int chapter = 0; chapter < 15; ++chapter) {
         const auto rules = starRules(chapter);
         for (int mask = 0; mask < 8; ++mask) {
             World w; w.load(chapter); w.won = true;
             requireStar(rules.coinTarget <= static_cast<int>(w.level.coins.size()), "Star coin quota exceeds available coins");
-            w.elapsed = (mask & 1) ? static_cast<float>(rules.timeLimit) : rules.timeLimit + 0.1f;
             const bool pass = (mask & 1) != 0;
             w.challenge.fellIntoPit = !pass;
             w.challenge.killedByLaser = !pass;
@@ -29,7 +30,8 @@ void runStarTests() {
             if ((chapter + 1) % 5 == 0 && pass) w.scoring.defeatBoss();
             if (chapter == 13) w.deaths = 2;
             // 非计时任务即使超时也能拿星。
-            if (chapter != 0 && (chapter < 5 || chapter > 7) && chapter != 13) w.elapsed = 999;
+            w.elapsed = 999;
+            if (limits[chapter] > 0) w.elapsed = limits[chapter] + (pass ? 0.0f : FixedStep);
             w.level.feathers.front().collected = (mask & 2) != 0;
             const int coins = rules.coinTarget - ((mask & 4) ? 0 : 1);
             for (int i = 0; i < coins; ++i) w.scoring.collectCoin(i);

@@ -332,7 +332,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     if (preview == Preview::Death || preview == Preview::Exhausted) world.deathBurst.update(0.6f);
     // 通关预览覆盖部分星与满星，通过真实终点更新进入结算状态。
     if (preview == Preview::Victory || preview == Preview::VictoryFull) {
-        world.load(0); world.elapsed = 65;
+        world.load(0);
+        // 预留一秒给终点碰撞，确保满星预览也满足当前限时。
+        world.elapsed = starRules(0).timeLimit - 1.0f;
         if (preview == Preview::VictoryFull) {
             world.level.feathers.front().collected = true; world.scoring.collectFeather(0);
             for (int i = 0; i < starRules(0).coinTarget; ++i) { world.level.coins[i].collected = true; world.scoring.collectCoin(i); }
