@@ -43,6 +43,8 @@ int main(int argc, char* argv[]) {
         if (option == "--victory-full-smoke-test") preview = game::Preview::VictoryFull;
         if (option == "--exhausted-smoke-test") preview = game::Preview::Exhausted;
         if (option == "--grenade-shop-smoke-test") preview = game::Preview::GrenadeShop;
+        if (option == "--shop-confirm-smoke-test") preview = game::Preview::ShopConfirm;
+        if (option == "--pause-smoke-test") preview = game::Preview::Pause;
         if (option == "--grenade-aim-smoke-test") preview = game::Preview::GrenadeAim;
     }
     // 第三步：启动窗口和游戏循环，并把运行结果返回操作系统。

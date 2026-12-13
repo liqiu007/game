@@ -7,6 +7,7 @@
 #include "CharacterRenderer.h"
 #include "StarSystem.h"
 #include "World.h"
+#include "RetroUI.h"
 #pragma warning(push)
 #pragma warning(disable: 4201)
 #include <graphics.h>
@@ -18,17 +19,13 @@ namespace game {
 namespace {
 // 统一按钮位置，命中检测和绘制共用，避免显示与点击区域错位。
 constexpr int ButtonX = 64, ButtonY = 242, ButtonWidth = 350, ButtonHeight = 46, ButtonStep = 58;
-void text(int x, int y, const std::wstring& value, int size, COLORREF color) {
-    settextstyle(size, 0, L"Microsoft YaHei");
-    settextcolor(color);
-    outtextxy(x, y, value.c_str());
-}
 void fill(int x, int y, int right, int bottom, COLORREF color) {
     setfillcolor(color);
     solidrectangle(x, y, right, bottom);
 }
 // 商品排列与点击区域共享同一组尺寸，返回入口位于顶栏。
 constexpr int cardStart = 54, cardStep = 216, cardWidth = 204, cardTop = 135, cardHeight = 295;
+constexpr int shopBackX = 790, shopBackY = 34, shopBackW = 128, shopBackH = 48;
 const wchar_t* productNames[]{L"暖阳金配色", L"玫瑰红配色", L"手榴弹", L"咖啡因浓缩剂"};
 const wchar_t* descriptions[]{L"将角色外观换成暖阳金。", L"将角色外观换成玫瑰红。", L"按 3 取出，点击鼠标投掷，对爆炸范围内的敌人造成伤害。", L"按 4 使用，抵挡接下来 3 次 GPT 眩晕弹幕，次数用完后可再喝。最多携带 2 瓶。"};
 constexpr int prices[]{30,50,20,Account::PotionPrice};
@@ -38,19 +35,64 @@ int dialogButton(int x,int y) {
     if (x >= 290 && x < 468) return 0;
     return x >= 492 && x < 670 ? 1 : -1;
 }
-void centeredShop(int cx,int y,const std::wstring& s,int size,COLORREF color) {
-    settextstyle(size,0,L"Microsoft YaHei"); text(cx-textwidth(s.c_str())/2,y,s,size,color);
-}
 void shopCoin(int x,int y) {
     setfillcolor(RGB(245,180,57)); solidcircle(x,y,10);
     setlinecolor(RGB(255,231,150)); circle(x,y,7); line(x,y-4,x,y+4);
 }
+void drawMenuButton(int x, int y, int w, int h, bool active, bool focused,
+                    COLORREF body, const std::wstring& label) {
+    DrawRetroButton(x, y, w, h, label, focused, active, body);
+    if (focused) {
+        setfillcolor(RGB(255, 215, 110));
+        solidrectangle(x + 2, y + 2, x + 8, y + 8);
+        solidrectangle(x + w - 8, y + 2, x + w - 2, y + 8);
+        solidrectangle(x + 2, y + h - 8, x + 8, y + h - 2);
+        solidrectangle(x + w - 8, y + h - 8, x + w - 2, y + h - 2);
+    }
+}
+
+// 内嵌小卡片（右侧说明区 / 商店信息条共用）
+void drawInsetCard(int x, int y, int w, int h) {
+    fill(x + 3, y + 3, x + w + 3, y + h + 3, RGB(60, 40, 26));
+    fill(x, y, x + w, y + h, RGB(232, 221, 194));
+    setlinecolor(RGB(110, 78, 48));   rectangle(x, y, x + w, y + h);
+    setlinecolor(RGB(205, 185, 145)); rectangle(x + 3, y + 3, x + w - 3, y + h - 3);
+}
+
+// 菜单共用的像素山景，画在羊皮纸面板底层。
+void drawBackdrop() {
+    setlinestyle(PS_SOLID, 1);
+    setbkcolor(RGB(86, 164, 220));
+    cleardevice();
+    fill(104, 36, 136, 100, RGB(255, 236, 140));
+    fill(92, 48, 148, 88, RGB(255, 236, 140));
+    fill(64, 128, 152, 144, RGB(238, 246, 255));
+    fill(80, 120, 136, 152, RGB(238, 246, 255));
+    fill(760, 116, 856, 132, RGB(238, 246, 255));
+    fill(784, 108, 832, 140, RGB(238, 246, 255));
+
+    POINT m1[]{ {0,520}, {120,360}, {250,520} };
+    POINT m2[]{ {150,520}, {280,392}, {410,520} };
+    POINT m3[]{ {760,520}, {880,375}, {960,520} };
+    setfillcolor(RGB(96, 140, 185)); solidpolygon(m1, 3);
+    setfillcolor(RGB(78, 120, 165)); solidpolygon(m2, 3);
+    setfillcolor(RGB(96, 140, 185)); solidpolygon(m3, 3);
+
+    fill(0, 520, 959, 548, RGB(94, 180, 90));
+    fill(0, 548, 959, 639, RGB(120, 76, 48));
+    setlinecolor(RGB(80, 50, 32));
+    for (int y = 548; y < 640; y += 22) line(0, y, 959, y);
+    for (int y = 548, row = 0; y < 640; y += 22, ++row)
+        for (int x = (row % 2) * 32; x < 960; x += 64) line(x, y, x, y + 22);
+}
+
+// 与羊皮纸风格协调的赭红尖刺示意
 void spike(int x, int y, bool downward) {
-    // 用相同底座宽度绘制正向或倒挂尖刺，作为菜单中的关卡示意。
-    POINT points[3]{{x, y}, {x + 24, y}, {x + 12, y + (downward ? 48 : -48)}};
-    setfillcolor(RGB(255, 105, 128));
+    POINT points[3]{ {x, y}, {x + 24, y}, {x + 12, y + (downward ? 48 : -48)} };
+    setfillcolor(RGB(160, 90, 70));
     solidpolygon(points, 3);
 }
+
 }
 int Menu::itemCount() const {
     // 闯关模式内有十五关和返回按钮；无尽模式直接启动持续生成的地图。
@@ -110,7 +152,7 @@ int Menu::hit(int x, int y) const {
     // 间隔区域不算点击，按钮最右和最下边缘也不越界到下一项。
     // 正方形卡片的鼠标命中与显示位置一致。
     if (page == Page::Shop) {
-        if (x >= 790 && x < 935 && y >= 20 && y < 85) return 4;
+        if (x >= shopBackX && x < shopBackX + shopBackW && y >= shopBackY && y < shopBackY + shopBackH) return 4;
         for (int i=0;i<4;++i) {
             int left=cardStart+i*cardStep;
             if (x>=left && x<left+cardWidth && y>=cardTop && y<cardTop+cardHeight) return i;
@@ -129,9 +171,11 @@ int Menu::hit(int x, int y) const {
 }
 void Menu::hover(int x, int y) {
     if (shopModal) { int button=dialogButton(x,y); if(button>=0) confirmPurchase=button==0; return; }
-    if (enabled(hit(x,y)) && hit(x,y)!=selected) shopMessage.clear();
     const int index = hit(x, y);
-    if (enabled(index)) selected = index;
+    if (enabled(index) && index != selected) {
+        shopMessage.clear();
+        selected = index;
+    }
 }
 MenuAction Menu::click(int x, int y) {
     if (shopModal) { int button=dialogButton(x,y); if(button<0) return MenuAction::None; confirmPurchase=button==0; return activate(); }
@@ -204,117 +248,178 @@ MenuAction Menu::activate() {
     return MenuAction::None;
 }
 void Menu::renderShop() const {
-    // 顶栏展示账户余额，商品区依次绘制图像、价格与拥有状态。
-    const auto white=RGB(235,242,250), muted=RGB(160,180,200), gold=RGB(255,211,106), cyan=RGB(92,220,234);
-    setbkmode(TRANSPARENT); fill(0,0,960,640,RGB(15,23,38)); fill(0,0,960,99,RGB(25,39,57));
-    text(54,28,L"游戏商店",38,white); shopCoin(604,49); text(626,34,std::to_wstring(account.coins),24,gold);
-    text(800,34,L"Esc 返回",22,selected==4 ? cyan : muted);
-    for(int i=0;i<4;++i) {
-        int x=cardStart+i*cardStep,cx=x+cardWidth/2;
-        fill(x,cardTop,x+cardWidth,430,RGB(32,46,64)); fill(x+2,cardTop+2,x+cardWidth-2,297,RGB(37,55,73));
-        if (i==3) {
-            // 复用商店绘图接口绘制小瓶和青色药液。
-            fill(cx-9,177,cx+9,201,muted); fill(cx-20,198,cx+20,238,white);
-            fill(cx-16,214,cx+16,234,cyan); fill(cx-11,174,cx+11,182,gold);
-        } else if(i==2) drawGrenadeIcon(cx,211,28); else drawWhaleGirl(static_cast<float>(cx),201,2,1,6+i,0,0,false,0,0);
-        centeredShop(cx,264,productNames[i],20,white);
-        shopCoin(cx-16,326); text(cx+2,311,std::to_wstring(prices[i]),25,account.coins<prices[i]?RGB(255,125,120):gold);
-        std::wstring state=i==3 ? (account.potions >= Account::PotionLimit ? L"已达上限" : L"库存 "+std::to_wstring(account.potions)+L"/2") : i==2 ? (account.grenades ? L"已拥有 ×"+std::to_wstring(account.grenades) : L"未拥有") : (owned(i)?L"已拥有":L"未拥有");
-        centeredShop(cx,377,state,21,(owned(i)||(i==2&&account.grenades))?cyan:muted);
-        setlinestyle(PS_SOLID,selected==i?3:1); setlinecolor(selected==i?cyan:RGB(65,83,104)); rectangle(x,cardTop,x+cardWidth,430); setlinestyle(PS_SOLID,1);
+    // 使用现有的商品卡片与返回按钮坐标，保证鼠标和键盘选中同一项。
+    const COLORREF ink = RGB(70, 43, 25), muted = RGB(106, 78, 54);
+    const COLORREF green = RGB(36, 104, 72), gold = RGB(134, 78, 14), red = RGB(164, 50, 38);
+    drawBackdrop();
+    DrawScreenTint(RGB(0, 0, 0), 70);
+    DrawRetroPanel(20, 14, 920, 606);
+    DrawRetroText(54, 45, L"游戏商店", 34, ink);
+    shopCoin(578, 62);
+    DrawRetroText(600, 49, std::to_wstring(account.coins), 23, gold);
+    DrawRetroButton(shopBackX, shopBackY, shopBackW, shopBackH, L"返回  Esc", selected == 4);
+    DrawDivider(54, 906, 106);
+
+    for (int i = 0; i < 4; ++i) {
+        const int x = cardStart + i * cardStep, cx = x + cardWidth / 2;
+        drawInsetCard(x, cardTop, cardWidth, cardHeight);
+        fill(x + 7, cardTop + 7, x + cardWidth - 7, 296, RGB(251, 242, 218));
+        if (i == 3) {
+            // 玻璃瓶与青色药液沿用原商店的像素造型。
+            fill(cx - 9, 177, cx + 9, 201, muted);
+            fill(cx - 20, 198, cx + 20, 238, ink);
+            fill(cx - 16, 202, cx + 16, 234, RGB(201, 241, 235));
+            fill(cx - 16, 214, cx + 16, 234, RGB(50, 184, 188));
+            fill(cx - 11, 174, cx + 11, 182, gold);
+        } else if (i == 2) {
+            drawGrenadeIcon(cx, 211, 28);
+        } else {
+            drawWhaleGirl(static_cast<float>(cx), 201, 2, 1, 6 + i, 0, 0, false, 0, 0);
+        }
+        DrawRetroTextCentered(cx, 264, productNames[i], 20, ink);
+        shopCoin(cx - 18, 326);
+        DrawRetroText(cx, 312, std::to_wstring(prices[i]), 24, account.coins < prices[i] ? red : gold);
+        DrawDivider(x + 22, x + cardWidth - 22, 356);
+        std::wstring state = owned(i) ? L"已拥有" : L"未拥有";
+        if (i == 2) state = L"库存 × " + std::to_wstring(account.grenades);
+        if (i == 3) state = account.potions >= Account::PotionLimit ? L"已达上限" :
+            L"库存 " + std::to_wstring(account.potions) + L" / " + std::to_wstring(Account::PotionLimit);
+        DrawRetroTextCentered(cx, 377, state, 20, owned(i) || i >= 2 ? green : muted);
+        if (selected == i) {
+            setlinestyle(PS_SOLID, 4);
+            setlinecolor(green);
+            rectangle(x, cardTop, x + cardWidth, cardTop + cardHeight);
+            setlinestyle(PS_SOLID, 1);
+        }
     }
-    // 底栏随选择更新。消耗品即便已有库存也可以补货。
-    fill(54,463,906,610,RGB(25,39,57));
-    if(selected<4) {
-        text(80,480,productNames[selected],26,white); text(80,520,descriptions[selected],19,muted);
-        text(80,561,!shopMessage.empty()?shopMessage:selected==3 && account.potions>=Account::PotionLimit?L"已达上限":owned(selected)?L"已拥有 · Enter 装备":account.coins<prices[selected]?L"金币不足":L"方向键选择 · Enter 或点击购买",19,cyan);
-    } else text(80,512,shopFromPlay ? L"Enter 返回游戏" : L"Enter 返回主页面",22,white);
-    if(!shopModal) return;
-    // 将当前帧变暗，保留卡片轮廓，再绘制独占输入的确认框。
-    auto pixels=GetImageBuffer(GetWorkingImage()); for(int j=0;j<960*640;++j) pixels[j]=(pixels[j]>>2)&0x003f3f3f;
-    fill(234,211,726,431,RGB(36,52,72)); centeredShop(480,242,std::wstring(L"是否购买 ")+productNames[selected]+L"？",30,white);
-    centeredShop(480,302,L"消耗 "+std::to_wstring(prices[selected])+L" 金币",21,gold);
-    for(int i=0;i<2;++i) { int x=i?492:290; fill(x,350,x+178,402,((i==0)==confirmPurchase)?RGB(39,113,127):RGB(54,70,90)); centeredShop(x+89,363,i?L"取消":L"确认购买",21,white); }
+
+    // 详情栏优先显示购买结果，库存和余额由账户实时提供。
+    drawInsetCard(54, 460, 852, 126);
+    if (selected < 4) {
+        DrawRetroText(78, 474, productNames[selected], 24, ink);
+        DrawRetroText(78, 513, descriptions[selected], 17, muted);
+        std::wstring prompt = L"方向键选择 · Enter 或点击购买";
+        if (account.coins < prices[selected]) prompt = L"金币不足";
+        if (owned(selected)) prompt = L"已拥有 · Enter 装备";
+        if (selected == 3 && account.potions >= Account::PotionLimit) prompt = L"已达上限";
+        if (!shopMessage.empty()) prompt = shopMessage;
+        DrawRetroText(78, 549, prompt, 18, green);
+    } else {
+        DrawRetroText(78, 509, shopFromPlay ? L"Enter 返回游戏" : L"Enter 返回主页面", 22, ink);
+    }
+
+    // 购买框放在暗色遮罩上，两个按钮与 dialogButton 的判定范围一致。
+    if (!shopModal) return;
+    DrawScreenTint(RGB(23, 14, 8), 160);
+    DrawRetroPanel(234, 211, 492, 220);
+    DrawRetroTextCentered(480, 242, std::wstring(L"是否购买 ") + productNames[selected] + L"？", 28, ink);
+    DrawRetroTextCentered(480, 299, L"消耗 " + std::to_wstring(prices[selected]) + L" 金币", 21, gold);
+    DrawRetroButton(290, 350, 178, 52, L"确认购买", confirmPurchase);
+    DrawRetroButton(492, 350, 178, 52, L"取消", !confirmPurchase);
 }
+
 void Menu::render() const {
     if (page == Page::Shop) { renderShop(); return; }
-    // 绘制步骤一：沿用游戏的深色网格配色，菜单不会修改关卡背景。
-    setbkcolor(RGB(15, 22, 38));
-    cleardevice();
-    setbkmode(TRANSPARENT);
-    setlinecolor(RGB(25, 36, 54));
-    for (int x = 0; x < 960; x += 40) line(x, 0, x, 640);
-    for (int y = 0; y < 640; y += 40) line(0, y, 960, y);
-    text(64, 42, L"GAME / " + (account.nickname.empty() ? L"I WANNA" : account.nickname) + L"    金币 " + std::to_wstring(account.coins), 17, RGB(95, 213, 255));
-    // 当前关注的关卡：选关页看选中的卡片，其余页面看上次进入的关卡。
+    // 主菜单、模式、设置、选关共用背景和纸张边框。
+    drawBackdrop();
+    DrawScreenTint(RGB(0, 0, 0), 70);
+
+    DrawRetroPanel(36, 24, 888, 590);
+
+    // 选关显示当前卡片的玩法与难度，其余页面预览上次选择的关卡。
     const int chapter = std::clamp(page == Page::Levels && selected < 15 ? selected : chosenLevel, 0, 14);
     const LevelInfo info = levelInfo(chapter);
-    const wchar_t* title = page == Page::Shop ? L"游戏商店" : page == Page::Home ? L"极限试炼" : (page == Page::Levels ? L"闯关 / 选择关卡" : (page == Page::Modes ? L"游戏模式" : L"游戏设置"));
-    text(60, 86, title, 52, RGB(239, 245, 255));
-    // 选关页在标题下直接给出当前关的关名、一句话玩法与难度星级，卡片只保留序号与星数，版面不挤。
-    const std::wstring levelLine = std::to_wstring(chapter + 1) + L" 关 · " + info.name + L"    " + info.tagline +
-        L"    难度 " + std::wstring(static_cast<std::size_t>(levelDifficulty(chapter)), L'★');
-    text(64, 160, page == Page::Home ? L"每一次重来，都离终点更近。" :
-        (page == Page::Levels ? levelLine :
-        (page == Page::Modes ? L"完成十五关挑战，或不断突破自己的极限。" : L"设置即时生效；大窗口自动适配屏幕。")), 18, RGB(153, 178, 202));
+    const wchar_t* title = page == Page::Home ? L"极限试炼" : page == Page::Modes ? L"游戏模式" :
+        page == Page::Levels ? L"选择关卡" : L"游戏设置";
+    DrawRetroText(64, 46, L"冒险者  " + (account.nickname.empty() ? L"I WANNA" : account.nickname), 17, RGB(80, 50, 30));
+    DrawRetroTextRight(896, 46, L"金币  " + std::to_wstring(account.coins), 17, RGB(133, 84, 24));
+    DrawPixelStar(332, 105, 10, RGB(206, 91, 132));
+    DrawPixelStar(360, 99, 7, RGB(224, 159, 44));
+    DrawPixelStar(628, 105, 10, RGB(206, 91, 132));
+    DrawPixelStar(600, 99, 7, RGB(224, 159, 44));
+    DrawRetroTextCentered(480, 77, title, 46, RGB(63, 37, 22));
+    std::wstring sub = L"每一次重来，都离终点更近。";
+    if (page == Page::Levels)
+        sub = std::to_wstring(chapter + 1) + L" 关 · " + info.name + L"    " + info.tagline +
+            L"    难度 " + std::wstring(levelDifficulty(chapter), L'★');
+    if (page == Page::Modes) sub = L"挑战十五关，或在无尽模式刷新距离纪录。";
+    if (page == Page::Settings) sub = L"设置即时生效，窗口大小自动适配屏幕。";
+    DrawRetroTextCentered(480, 141, sub, 17, RGB(106, 72, 45));
+    DrawDivider(300, 660, 177);
 
-    // 十五关以五列三行卡片排列，锁定关卡保持灰色。
+    // 按钮主体色：绿=行动 / 棕=退出返回 / 金=商店
+    auto bodyColor = [&](int i) -> COLORREF {
+        if (page == Page::Home) {
+            if (i == 0 || i == 1 || i == 2) return RGB(60, 140, 90);
+            if (i == 4) return RGB(110, 70, 60);
+            if (i == 5) return RGB(165, 130, 55);
+            return RGB(145, 118, 80);
+        }
+        if (page == Page::Modes) return i == 2 ? RGB(110, 70, 60) : RGB(60, 140, 90);
+        if (page == Page::Settings) return i == 4 ? RGB(110, 70, 60) : RGB(145, 118, 80);
+        return RGB(60, 140, 90);
+    };
+
+    // 选关页：五列三行羊皮纸小卡片，坐标与 hit() 完全一致
     if (page == Page::Levels) {
         for (int i = 0; i < 15; ++i) {
             int x = 64 + i % 5 * 170, y = 210 + i / 5 * 108;
-            fill(x,y,x+96,y+96,i == selected ? RGB(36,100,125) : RGB(24,36,53));
-            text(x+12,y+18,itemText(i),24,enabled(i) ? RGB(239,245,255) : RGB(89,104,122));
-            if (enabled(i)) {
-                // 已解锁关卡在卡片中部显示历史最高星数，低于往次通关不会把星星抹掉。
-                drawLevelStars(x + 22, y + 56, account.bestStars[i]);
-                text(x+12,y+74,L"挑战",15,RGB(153,178,202));
+            const bool active = enabled(i), focused = (i == selected && active);
+            fill(x + 4, y + 4, x + 100, y + 100, RGB(60, 40, 26));
+            fill(x, y, x + 96, y + 96, focused ? RGB(255, 239, 174) : active ? RGB(238, 226, 198) : RGB(208, 198, 176));
+            setlinestyle(PS_SOLID, focused ? 4 : 1);
+            setlinecolor(focused ? RGB(49, 117, 77) : RGB(110, 78, 48));
+            rectangle(x, y, x + 96, y + 96);
+            setlinestyle(PS_SOLID, 1);
+            setlinecolor(RGB(205, 185, 145));
+            rectangle(x + 3, y + 3, x + 93, y + 93);
+
+            DrawRetroTextCentered(x + 48, y + 14, itemText(i), 21,
+                                  active ? RGB(50, 30, 20) : RGB(120, 110, 96), true);
+            if (active) {
+                drawLevelStars(x + 28, y + 54, account.bestStars[i]);
+                DrawRetroTextCentered(x + 48, y + 72, L"挑战", 15, RGB(120, 90, 60), true);
             } else {
-                // 锁定关卡只画一把几何锁
-                const int cx = x + 48, top = y + 56;
-                setlinecolor(RGB(150, 160, 175)); setfillcolor(RGB(100, 110, 125));
+                const int cx = x + 48, top = y + 54;
+                setlinecolor(RGB(120, 100, 80)); setfillcolor(RGB(150, 135, 110));
                 arc(cx - 12, top, cx + 12, top + 26, 0, 3.14159265);
                 solidrectangle(cx - 15, top + 12, cx + 15, top + 30);
             }
         }
-        text(64,550,L"返回游戏模式",20,selected == 15 ? RGB(95,213,255) : RGB(153,178,202));
+        drawMenuButton(64, 550, 186, 40, true, selected == 15, RGB(110, 70, 60), L"返回游戏模式");
         if (selected < 15 && enabled(selected))
-            text(300, 548, L"★  " + firstStarGoal(chapter), 18, RGB(255, 220, 117));
-        text(300,580,L"W / S 选择 · Enter 确认 · Esc 返回",16,RGB(153,178,202));
+            DrawRetroText(288, 544, L"★  " + firstStarGoal(chapter), 18, RGB(119, 74, 19));
+        DrawRetroText(288, 573, L"W / S 选择 · Enter 确认 · Esc 返回", 15, RGB(110, 80, 52));
         return;
     }
-    // 绘制步骤二：按钮根据键盘选中或鼠标悬停显示高亮，无进度时继续按钮置灰。
+
+    // 首页、模式和设置复用原来的键盘选择和鼠标命中区域。
     for (int i = 0; i < itemCount(); ++i) {
-        const int y = ButtonY + i * ButtonStep;
-        const bool active = enabled(i), focused = i == selected && active;
-        fill(ButtonX, y, ButtonX + ButtonWidth, y + ButtonHeight, focused ? RGB(36, 68, 88) : RGB(24, 36, 53));
-        setlinecolor(focused ? RGB(95, 213, 255) : RGB(48, 65, 82));
-        rectangle(ButtonX, y, ButtonX + ButtonWidth, y + ButtonHeight);
-        if (focused) fill(ButtonX, y, ButtonX + 4, y + ButtonHeight, RGB(95, 213, 255));
-        text(ButtonX + 22, y + 10, itemText(i), 23, active ? RGB(239, 245, 255) : RGB(89, 104, 122));
-        if (page == Page::Levels && i < 15 && i >= account.unlocked) {
-            // 用几何线条画锁，不依赖字体是否包含锁字符。
-            setlinecolor(RGB(150, 160, 175)); setfillcolor(RGB(100, 110, 125));
-            arc(ButtonX + 307, y + 8, ButtonX + 327, y + 29, 0, 3.14159265);
-            solidrectangle(ButtonX + 303, y + 21, ButtonX + 331, y + 38);
-        }
-        if (page == Page::Home && i == 1 && !hasSession) text(ButtonX + 205, y + 15, L"暂无无尽进度", 14, RGB(89, 104, 122));
+        const bool focused = selected == i && enabled(i);
+        std::wstring label = itemText(i);
+        if (page == Page::Home && i == 1 && !hasSession) label += L"（暂无进度）";
+        drawMenuButton(ButtonX, ButtonY + i * ButtonStep, ButtonWidth, ButtonHeight,
+            enabled(i), focused, focused ? RGB(45, 117, 77) : bodyColor(i), label);
     }
 
-    // 绘制步骤三：右侧说明当前关卡主题或玩法，不把选关入口放回主页面。
-    fill(492, 188, 900, 544, RGB(21, 32, 49));
-    // 关名与一句话玩法都从 LevelDesign 的关卡身份表读取，选关页和关卡内 HUD 永远同一套说法。
-    text(520, 210, page == Page::Modes && selected == 1 ? L"无尽模式" : info.name, 25, RGB(239, 245, 255));
-    text(520, 250, page == Page::Modes && selected == 1 ? L"持续生成 / 距离与积分挑战" : info.tagline, 17, RGB(153, 178, 202));
-    fill(536, 432, 860, 452, RGB(52, 71, 94));
-    fill(650, 304, 850, 314, RGB(52, 71, 94));
-    for (int i = 0; i < 4; ++i) { spike(674 + i * 26, 432, false); spike(674 + i * 26, 314, true); }
-    drawWhaleGirl(595, 385, 2.1f, 1, settings.playerPalette, 0, 0, false, 0, 0);
-    if (chapter == 10 && settings.showHints && !(page == Page::Modes && selected == 1))
-        text(520, 470, L"被 Claude 击杀将退回第 11 关。", 16, RGB(255, 157, 170));
-    text(520, 508, L"观察机关，找准时机，再跳一次。", 16, RGB(153, 178, 202));
-    // 绘制步骤四：给出导航规则和继续游戏的实际存续范围。
-    text(64, 591, L"W / S 选择 · D / Enter 确认 · A / Esc 返回", 16, RGB(153, 178, 202));
-    text(585, 591, L"Esc 回主页面 · F11 切换全屏", 15, RGB(153, 178, 202));
+    // 关名、玩法和第十一关的提示都从当前关卡表读取。
+    const bool endless = (page == Page::Modes && selected == 1) || (page == Page::Home && selected == 1);
+    drawInsetCard(492, 206, 400, 330);
+    DrawRetroTextCentered(692, 235, endless ? L"无尽模式" : info.name, 25, RGB(65, 37, 20));
+    DrawRetroTextCentered(692, 272, endless ? L"持续生成 / 距离与积分挑战" : info.tagline, 17, RGB(110, 78, 48));
+    drawInsetCard(530, 314, 324, 148);
+    fill(530, 442, 854, 462, RGB(150, 120, 80));
+    fill(644, 314, 844, 324, RGB(150, 120, 80));
+    for (int i = 0; i < 4; ++i) {
+        spike(668 + i * 26, 442, false);
+        spike(668 + i * 26, 324, true);
+    }
+    drawWhaleGirl(591, 381, 2.1f, 1, settings.playerPalette, 0, 0, false, 0, 0);
+    if (chapter == 10 && settings.showHints && !endless)
+        DrawRetroTextCentered(692, 488, info.hint, 13, RGB(145, 60, 42));
+    else
+        DrawRetroTextCentered(692, 488, L"观察机关，找准时机，再跳一次。", 16, RGB(110, 78, 48));
+    DrawRetroTextCentered(692, 560, L"W / S 选择 · Enter 确认 · Esc 返回 · F11 全屏", 15, RGB(100, 68, 40));
 }
 
 namespace {

@@ -4,6 +4,7 @@
 #include "system.h"
 #include "World.h"
 #include "DisplayLayout.h"
+#include "RetroUI.h"
 // 仅在第三方 EasyX 头文件范围内关闭匿名结构体警告，不影响项目自身检查。
 #pragma warning(push)
 #pragma warning(disable: 4201)
@@ -91,31 +92,12 @@ bool contains(const Rect& r, int x, int y) {
     // 检查屏幕鼠标坐标是否位于按钮内部。
     return x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
 }
-void centered(int y, const std::wstring& text, int size, COLORREF color) {
-    // 先测量文字宽度确定居中位置，再绘制偏移阴影和正文。
-    settextstyle(size, 0, L"Microsoft YaHei");
-    const int x = (ScreenWidth - textwidth(text.c_str())) / 2;
-    settextcolor(RGB(32, 16, 17));
-    outtextxy(x + 3, y + 3, text.c_str());
-    settextcolor(color);
-    outtextxy(x, y, text.c_str());
-}
+// 复用点击区域和窗口缩放后的鼠标坐标，悬停时切换成绿色木牌。
 void button(const Rect& r, const wchar_t* text, POINT mouse, bool enabled = true) {
-    // 第一步：转换绘图坐标并检查悬停，用不同填充色提供鼠标反馈。
-    const int x = static_cast<int>(r.x), y = static_cast<int>(r.y);
-    const int right = static_cast<int>(r.right()), bottom = static_cast<int>(r.bottom());
     const bool hover = enabled && contains(r, mouse.x, mouse.y);
-    // 第二步：绘制外框、底色和明暗边缘，形成方块风格的立体按钮。
-    setfillcolor(RGB(20, 20, 20));
-    solidrectangle(x - 3, y - 3, right + 3, bottom + 3);
-    setfillcolor(!enabled ? RGB(55, 52, 57) : (hover ? RGB(133, 143, 164) : RGB(99, 99, 105)));
-    solidrectangle(x, y, right, bottom);
-    setlinecolor(hover ? RGB(221, 230, 250) : RGB(173, 173, 179));
-    line(x, y, right - 1, y); line(x, y, x, bottom - 1);
-    setlinecolor(RGB(51, 51, 57));
-    line(x + 1, bottom, right, bottom); line(right, y + 1, right, bottom);
-    // 第三步：在按钮中放置标题及快捷键，悬停时高亮文字。
-    centered(y + 13, text, 22, !enabled ? RGB(136, 126, 131) : (hover ? RGB(255, 255, 180) : RGB(240, 240, 240)));
+    COLORREF body = r.y == RespawnButton.y ? RGB(53, 124, 80) : RGB(110, 70, 60);
+    DrawRetroButton(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(r.w),
+        static_cast<int>(r.h), text, hover, enabled, hover ? RGB(42, 108, 69) : body);
 }
 }
 
@@ -127,23 +109,33 @@ DeathAction deathScreenClick(int x, int y, bool canRespawn) {
 }
 
 void drawDeathScreen(const World& world) {
-    // 第一步：给当前帧叠加暗红色调，保留死亡地点作为结算背景。
-    DWORD* pixels = GetImageBuffer(GetWorkingImage());
-    for (int i = 0; i < ScreenWidth * ScreenHeight; ++i) {
-        const DWORD p = pixels[i];
-        const DWORD red = ((p >> 16) & 255) / 3 + 55;
-        const DWORD green = ((p >> 8) & 255) / 4;
-        const DWORD blue = (p & 255) / 4;
-        pixels[i] = (red << 16) | (green << 8) | blue;
-    }
-    // 第二步：透明绘制死亡原因、冻结分数、障碍数和死亡次数。
-    setbkmode(TRANSPARENT);
-    centered(145, world.returnToEleven ? L"封禁命中" : (world.canRespawn() ? L"你死了！" : L"体力耗尽"), 56, RGB(255, 255, 255));
-    centered(218, world.deathReason, 20, RGB(232, 205, 205));
-    centered(257, L"分数：" + std::to_wstring(world.scoring.deathScore()), 30, RGB(255, 230, 90));
-    centered(302, L"金币 " + std::to_wstring(world.scoring.coinsCollected()) +
-        (world.endless ? L"    无限重生    死亡 " : L"    体力 " + std::to_wstring(world.stamina) + L" / 10    死亡 ") + std::to_wstring(world.deaths), 18, RGB(231, 220, 220));
-    // 第三步：将鼠标从桌面坐标转成窗口坐标，绘制按钮与重生规则提示。
+    // 先叠加暗红色遮罩，再绘制羊皮纸结算卡。
+    DrawScreenTint(RGB(80, 25, 30), 95);
+
+    // 第二步：中央羊皮纸面板，色号/边框/四角装饰与菜单相同
+    DrawRetroPanel(170, 90, 620, 460);
+
+    // 第三步：标题 + 像素星星 + 分隔线（复用菜单装饰）
+    DrawPixelStar(300, 124, 10, RGB(255, 120, 190));
+    DrawPixelStar(336, 120, 8, RGB(255, 205, 90));
+    DrawPixelStar(660, 124, 10, RGB(255, 120, 190));
+    DrawPixelStar(624, 120, 8, RGB(255, 205, 90));
+    DrawRetroTextCentered(480, 106,
+        world.returnToEleven ? L"封禁命中" : world.canRespawn() ? L"你死了！" : L"体力耗尽",
+        46, RGB(50, 30, 20), true);
+    DrawDivider(300, 660, 182);
+
+    // 第四步：死亡原因、冻结分数、金币/体力/死亡次数（深棕为主，分数用金色）
+    DrawRetroTextCentered(480, 206, world.deathReason, 20, RGB(120, 90, 60), true);
+    DrawRetroTextCentered(480, 250, L"分数：" + std::to_wstring(world.scoring.deathScore()),
+                          30, RGB(137, 82, 25), true);
+    DrawRetroTextCentered(480, 300,
+        L"金币 " + std::to_wstring(world.scoring.coinsCollected()) +
+        (world.endless ? L"    无限重生    死亡 " : L"    体力 " + std::to_wstring(world.stamina) + L" / 10    死亡 ") +
+        std::to_wstring(world.deaths),
+        18, RGB(120, 90, 60), true);
+
+    // 鼠标坐标从窗口映射到逻辑画布。
     POINT mouse{};
     GetCursorPos(&mouse);
     ScreenToClient(GetHWnd(), &mouse);
@@ -157,12 +149,12 @@ void drawDeathScreen(const World& world) {
     if (world.returnToEleven) {
         button(RespawnButton, world.banPending ? L"正在保存进度…" : L"回到第 11 关起点  [Enter / R]", mouse, !world.banPending);
         button(RestartButton, L"重新挑战第 11 关  [Shift + R]", mouse, !world.banPending);
-        centered(491, L"历史星级、最高分、金币和背包已保留", 17, RGB(220, 197, 197));
+        DrawRetroTextCentered(480, 491, L"历史星级、最高分、金币和背包已保留", 17, RGB(110, 78, 48));
         return;
     }
     button(RespawnButton, world.endless ? L"免费重生  [Enter / R]" : (world.canRespawn() ? L"重生  -1 体力 / -100 分  [Enter / R]" : L"体力不足，无法重生"), mouse, world.canRespawn());
     button(RestartButton, L"重新开始  [Shift + R]", mouse);
-    centered(491, world.endless ? L"最远距离每米 20 分 · 回头不重复计分 · 金币不加分" : (world.canRespawn() ? L"重生扣分最低为 0 · 已吃金币不刷新 · 保留存档点" : L"本次挑战结束，请重新开始本关"), 17, RGB(220, 197, 197));
-    centered(520, world.endless ? L"重新开始：距离和分数清零、金币恢复" : L"重新开始：分数清零、金币恢复、体力重置为 10", 17, RGB(220, 197, 197));
+    DrawRetroTextCentered(480, 491, world.endless ? L"最远距离每米 20 分 · 回头不重复计分 · 金币不加分" : (world.canRespawn() ? L"重生扣分最低为 0 · 已吃金币不刷新 · 保留存档点" : L"本次挑战结束，请重新开始本关"), 17, RGB(110, 78, 48));
+    DrawRetroTextCentered(480, 520, world.endless ? L"重新开始：距离和分数清零、金币恢复" : L"重新开始：分数清零、金币恢复、体力重置为 10", 17, RGB(110, 78, 48));
 }
 }

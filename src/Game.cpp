@@ -6,6 +6,7 @@
 #include "Game.h"
 #include "Account.h"
 #include "StarSystem.h"
+#include "RetroUI.h"
 #include "Sound.h"
 #include "SpecialTraps.h"
 #include "SceneRenderer.h"
@@ -239,13 +240,16 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         menu.loginAnimTime = 1.15f;
     }
     // 手榴弹预览不读写真实存档：商店给两份存货与 60 金币，投掷预览固定手持/瞄准。
-    if (preview == Preview::GrenadeShop) {
+    if (preview == Preview::GrenadeShop || preview == Preview::ShopConfirm) {
         account.ready = true;
         account.nickname = L"预览";
         account.coins = 60;
         account.grenades = 2;
         menu.page = Page::Shop; menu.selected = 2;
+        // 预览只进入确认框，保持默认取消，避免写入玩家存档。
+        if (preview == Preview::ShopConfirm) menu.activate();
     }
+    if (preview == Preview::Pause) paused = true;
     if (preview == Preview::GrenadeAim) {
         account.ready = true;
         account.nickname = L"预览";
@@ -682,6 +686,8 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             case Preview::Victory: path = L"victory-smoke-test.png"; break;
             case Preview::VictoryFull: path = L"victory-full-smoke-test.png"; break;
             case Preview::GrenadeShop: path = L"grenade-shop-smoke-test.png"; break;
+            case Preview::ShopConfirm: path = L"shop-confirm-smoke-test.png"; break;
+            case Preview::Pause: path = L"pause-smoke-test.png"; break;
             case Preview::GrenadeAim: path = L"grenade-aim-smoke-test.png"; break;
             default: break;
             }
@@ -700,20 +706,28 @@ void Game::render() const {
     const auto screenRect = [camera](Rect r) { r.x -= camera; return r; };
     // 绘制步骤二：各关使用独立的背景主题，装饰不参与碰撞。
     drawBackground(world);
-    // 绘制步骤三：显示固定顶部面板，包括操作、死亡数、时间、存档与积分。
-    box({0, 0, 960, 110}, RGB(22, 32, 51));
-    label(28, 16, L"GAME / " + world.level.name, 28, RGB(239, 245, 255));
-    if (menu.settings.showHints) {
-        // 操作提示可以在设置页关闭，标题和关键数值仍保留。
-        label(28, 56, L"A / D 移动    W 二段跳    S 快速下落    J 射击", 18, RGB(153, 178, 202));
-        label(28, 81, L"R 重生  Shift+R 重开  P 暂停  Esc 菜单  F11 全屏", 16, RGB(153, 178, 202));
+    // 绘制步骤三：半透明羊皮纸留出高路视野，所有数值都来自当前世界。
+    const COLORREF ink = RGB(71, 44, 27), paper = RGB(245, 235, 210);
+    const COLORREF green = RGB(27, 94, 64), red = RGB(155, 43, 30);
+    DrawTranslucentPanel(16, 12, 456, 76, paper, 222);
+    DrawTranslucentPanel(488, 12, 456, 76, paper, 222);
+    DrawRetroText(32, 22, world.level.name, 22, ink);
+    std::wstring status = L"血量 " + std::to_wstring(world.health) + L" / " + std::to_wstring(World::MaxHealth);
+    status += world.endless ? L"     无限重生" : L"     体力 " + std::to_wstring(world.stamina) + L" / 10";
+    if (!world.endless) {
+        const auto rice = std::count_if(world.level.feathers.begin(), world.level.feathers.end(),
+            [](const auto& f) { return f.collected; });
+        status += L"     白饭 " + std::to_wstring(rice) + L" / " + std::to_wstring(world.level.feathers.size());
     }
-    label(650, 22, L"死亡 " + std::to_wstring(world.deaths) + L"    时间 " +
-        std::to_wstring(static_cast<int>(world.elapsed)) + L"s", 21, RGB(239, 245, 255));
-    label(650, 60, world.endless ? L"距离 " + std::to_wstring(world.scoring.distanceMeters) + L" m" :
-        (world.checkpointActive ? L"存档点 " + std::to_wstring(world.checkpointIndex + 1) + L" / " + std::to_wstring(world.level.checkpoints.size()) : L"前往绿色旗帜存档"), 18, RGB(92, 221, 167));
-    label(650, 83, L"积分 " + std::to_wstring(world.scoring.total()) + L"    障碍 " +
-        std::to_wstring(world.scoring.cleared()), 18, RGB(255, 230, 90));
+    DrawRetroText(32, 56, status, 17, world.health == 0 || world.stamina <= 2 ? red : ink);
+    DrawRetroText(504, 24, L"积分 " + std::to_wstring(world.scoring.total()) +
+        L"    金币 " + std::to_wstring(world.scoring.coinsCollected()) +
+        L"    障碍 " + std::to_wstring(world.scoring.cleared()), 18, ink);
+    DrawRetroText(504, 56, L"死亡 " + std::to_wstring(world.deaths) + L"    时间 " +
+        std::to_wstring(static_cast<int>(world.elapsed)) + L" 秒", 17, ink);
+    DrawRetroTextRight(928, 56, world.endless ? L"距离 " + std::to_wstring(world.scoring.distanceMeters) + L" m" :
+        (world.checkpointActive ? L"存档点 " + std::to_wstring(world.checkpointIndex + 1) + L" / " +
+        std::to_wstring(world.level.checkpoints.size()) : L"前往绿色旗帜存档"), 17, green);
     // 绘制步骤四：主题材质、高路、移动轨迹和预警，让地图的可探索区域更清楚。
     drawTerrain(world);
     drawAdventureScene(world);
@@ -812,9 +826,6 @@ void Game::render() const {
             line(path.back().x, path.back().y - 8, path.back().x, path.back().y + 8);
         }
     }
-    label(440, 52, (world.endless ? L"无限重生" : L"体力 " + std::to_wstring(world.stamina) + L" / 10"), 18, world.stamina <= 2 ? RGB(255, 128, 116) : RGB(127, 225, 170));
-    label(540, 22, L"血量 " + std::to_wstring(world.health) + L" / " + std::to_wstring(World::MaxHealth), 18, world.health <= 2 ? RGB(255,100,100) : RGB(127,225,170));
-    label(440, 80, L"金币 " + std::to_wstring(world.scoring.coinsCollected()), 18, RGB(255, 218, 92));
     if (world.player.stun > 0) label(320, 125, L"眩晕 " + std::to_wstring(static_cast<int>(std::ceil(world.player.stun))) + L" 秒", 28, RGB(255,210,100));
     // 血滴使用世界坐标和当前镜头，短拖尾显示飞溅方向，末段缩小消失。
     for (const auto& p : world.deathBurst.drops) {
@@ -825,33 +836,33 @@ void Game::render() const {
         setfillcolor(RGB(225, 35, 48));
         solidcircle(x, y, std::max(1, static_cast<int>(p.radius * fade)));
     }
-    if (!world.endless) {
-        const int feathers = static_cast<int>(std::count_if(world.level.feathers.begin(), world.level.feathers.end(), [](const auto& f) { return f.collected; }));
-        label(440, 22, L"米饭 " + std::to_wstring(feathers) + L" / " + std::to_wstring(world.level.feathers.size()), 18, RGB(255, 230, 133));
-    }
-    // 养成 HUD：剩余点数与两个分配快捷键；属性条本身画在角色头顶。
-    label(650, 540, L"属性点 " + std::to_wstring(account.attributePoints) + L"    [1] 移速  [2] 弹跳",
-        18, RGB(150, 220, 255));
-    label(650, 562, L"手雷 " + std::to_wstring(account.grenades) + L" [3]    [4] 药水 x" + std::to_wstring(account.potions) + L"   [F] 商店",
-        16, RGB(206, 224, 240));
-    // 测试无敌按钮：右下角常驻，鼠标点击或 I 键切换；只在正常游玩时显示。
+    // 道具和按键分列在脚下平台的下方。第十一关与无尽模式沿用各自的提示。
     if (!world.dead && !world.won && !paused) {
-        box(kInvincibleButton, invincible ? RGB(34, 108, 82) : RGB(38, 51, 72));
-        setlinecolor(invincible ? RGB(105, 235, 173) : RGB(91, 116, 150));
-        rectangle(static_cast<int>(kInvincibleButton.x), static_cast<int>(kInvincibleButton.y),
-            static_cast<int>(kInvincibleButton.right()) - 1, static_cast<int>(kInvincibleButton.bottom()) - 1);
-        label(760, 596, invincible ? L"无敌：开  (I)" : L"无敌：关  (I)", 17,
-            invincible ? RGB(205, 255, 226) : RGB(196, 213, 231));
+        if (menu.settings.showHints) {
+            DrawTranslucentPanel(16, 563, 414, 59, paper, 215);
+            DrawRetroText(30, 571, L"A / D 移动    W 二段跳    S 快速下落    J 射击", 15, ink);
+            DrawRetroText(30, 595, L"R 重生   Shift+R 重开   P 暂停   Esc 菜单   F11 全屏", 15, ink);
+            if (world.endless || world.chapter == 10) {
+                DrawTranslucentPanel(16, 94, 456, 32, paper, 217);
+                DrawRetroText(30, 101, world.endless ? L"W 短按小跳 / 长按高跳，S 快落，J 射击。" :
+                    levelInfo(world.chapter).hint, 15, ink);
+            }
+        }
+        DrawTranslucentPanel(444, 563, 284, 59, paper, 218);
+        DrawRetroText(456, 571, L"属性点 " + std::to_wstring(account.attributePoints) +
+            L"    [1] 移速    [2] 弹跳", 15, ink);
+        DrawRetroText(456, 595, L"[3] 手雷 ×" + std::to_wstring(account.grenades) +
+            L"    [4] 药水 ×" + std::to_wstring(account.potions) + L"    [F] 商店", 15, ink);
+        DrawRetroButton(static_cast<int>(kInvincibleButton.x), static_cast<int>(kInvincibleButton.y),
+            static_cast<int>(kInvincibleButton.w), static_cast<int>(kInvincibleButton.h),
+            invincible ? L"无敌：开  (I)" : L"无敌：关  (I)", invincible);
     }
-    if (menu.settings.showHints && (world.endless || world.chapter == 10))
-        label(32, 590, world.endless ? L"W 短按小跳 / 长按高跳；S 快落，J 射击。" :
-            levelInfo(world.chapter).hint, 18, RGB(220, 231, 237));
     // 存档状态提示：最近一次写入失败或正在使用备用目录时直接显示，让玩家知道进度会存到哪里。
     if (account.ready) {
         if (account.lastSaveFailed)
-            label(32, 566, L"存档写入失败：本次进度尚未保存，请检查存档目录权限。", 16, RGB(255, 118, 108));
+            label(32, 535, L"存档写入失败：本次进度尚未保存，请检查存档目录权限。", 16, RGB(255, 118, 108));
         else if (account.fallbackDirectory)
-            label(32, 566, L"存档位置：默认目录不可写，已自动改用备用目录。", 16, RGB(255, 224, 130));
+            label(32, 535, L"存档位置：默认目录不可写，已自动改用备用目录。", 16, RGB(255, 224, 130));
     }
     // 绘制步骤八：死亡结算优先覆盖整个场景，否则显示暂停或通关面板。
     if (world.dead) {
@@ -862,13 +873,15 @@ void Game::render() const {
         drawVictoryScreen(world, victoryAge);
         // 通关档写入失败时在结算页说明，避免玩家按“下一关”却回到主页而不知道原因。
         if (account.ready && account.lastSaveFailed)
-            label(150, 574, L"进度保存失败：存档目录不可写，本关解锁可能不会保留。", 17, RGB(255, 118, 108));
+            label(150, 574, L"进度保存失败：存档目录不可写，本关解锁可能不会保留。", 17, red);
         return;
     }
     if (paused) {
-        box({235, 190, 490, 140}, RGB(30, 45, 67));
-        label(285, 215, L"游戏已暂停", 28, RGB(255, 221, 132));
-        label(285, 270, L"按 P 继续 / Esc 主页面", 19, RGB(239, 245, 255));
+        DrawScreenTint(RGB(28, 18, 12), 110);
+        DrawRetroPanel(235, 210, 490, 178);
+        DrawRetroTextCentered(480, 246, L"游戏已暂停", 30, ink);
+        DrawDivider(350, 610, 300);
+        DrawRetroTextCentered(480, 327, L"按 P 继续 / Esc 主页面", 19, ink);
     }
 }
 }

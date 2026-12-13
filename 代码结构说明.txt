@@ -192,6 +192,11 @@ src/CharacterRenderer.cpp + CharacterSprites.h
 src/AiSprites.h / src/GeminiSprites.h
   - Claude / GPT / Grok（AiSprites.h）与 Gemini（GeminiSprites.h）的 AI 娘像素图集（每帧 64×64）。
 
+src/RetroUI.h / RetroUI.cpp
+  - 从 RetroUI_Source.zip 合入的公共绘制控件。遮罩绘制到当前 EasyX 逻辑画布，统一缩放。
+  - 菜单绘制位于 Menu.cpp，死亡结算位于 system.cpp，通关结算位于 StarSystem.cpp，
+    局内 HUD 和暂停页位于 Game.cpp。按钮布局与鼠标判定共用 960×640 逻辑坐标。
+
 src/Menu.cpp
   - 主页面、模式选择、选关卡片（星级、锁图标）、设置、商店的绘制与交互。
 

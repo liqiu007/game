@@ -16,6 +16,8 @@
 
 ## 主页面与模式
 
+主菜单、关卡卡片、设置、商店和结算共用羊皮纸边框与木牌按钮。游戏内的半透明面板显示体力、白饭、金币、时间和库存。按 F 可在局内打开商店，购买时默认选中“取消”，左右键切换、Enter 确认、Esc 取消。
+
 - **开始游戏 / 游戏模式**：进入模式页，选择闯关或无尽。
 - **闯关模式**：新昵称从第一关开始，通关后逐关解锁。
 - **无尽模式**：向前持续生成平台、成组尖刺和七类机关，没有终点，记录距离与积分；会在前方保留至少一屏半地形，沿途背景每八段换一次主题。
@@ -129,7 +131,8 @@ src/Controls.h                 WASD 与射击输入映射、单次跳跃检测
 src/DisplayLayout.h            等比居中画布和鼠标坐标换算
 src/CharacterRenderer.h / .cpp 鲸鱼娘像素动画与碗装米饭绘制
 src/AdventureMechanics.h / .cpp 跳跃容错、高路、移动/定时平台、弹簧、落刺和米饭
-src/Menu.h / Menu.cpp          主页、模式、选关、设置和鼠标键盘导航
+src/Menu.h / Menu.cpp          主页、模式、选关、设置、商店和鼠标键盘导航
+src/RetroUI.h / RetroUI.cpp    羊皮纸面板、木牌按钮、文字、像素装饰与半透明遮罩
 src/World.h / World.cpp        世界状态、物理、碰撞、死亡和终点
 src/LevelDesign.cpp            十五关配置、模式加载、无尽地图生成
 src/SceneRenderer.h / .cpp     各关背景与敌人、激光、BOSS 等绘制
@@ -148,6 +151,8 @@ src/StarSystem.h / .cpp        星级条件、通关结算页、选关卡片星�
 ```
 
 ## 编译与验证
+
+用 `--menu-smoke-test`、`--levels-smoke-test`、`--grenade-shop-smoke-test`、`--shop-confirm-smoke-test`、`--pause-smoke-test` 可分别预览主页、选关、商店、购买确认框和暂停页。确认框预览使用内存账户，停在确认付款之前。
 
 用 Release 运行 `game.exe --route-test` 可单独检查实战可通性。测试从出生点用基础属性、移动、跳跃、快速下落和普通射击寻找通关路线，保留所有敌人、机关和首领。十五关各跑一次，第 10 关额外生成四次。每张图可尝试多种按键节奏。退出码 0 表示每张抽样地图均找到通关路线，失败时会打印关号和最远横坐标。
 
