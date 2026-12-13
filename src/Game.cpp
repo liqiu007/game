@@ -232,6 +232,12 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             (preview == Preview::Levels ? Page::Levels : (preview == Preview::Modes ? Page::Modes :
             ((preview == Preview::Settings || preview == Preview::Window) ? Page::Settings : Page::Playing)));
     }
+    // 衣橱预览仅模拟已拥有暖阳金的状态，不写真实存档。
+    if (preview == Preview::Skins) {
+        menu.page = Page::Skins;
+        menu.selected = 3;
+        account.owned = 1;
+    }
     if (preview == Preview::Login) {
         // 登录页自动截图仅填充内存预览状态，绝不触碰或创建任何本地玩家存档。
         menu.resetLogin({std::filesystem::path{}});
@@ -662,6 +668,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             case Preview::Login: path = L"login-smoke-test.png"; break;
             case Preview::Home: path = L"menu-smoke-test.png"; break;
             case Preview::Levels: path = L"levels-smoke-test.png"; break;
+            case Preview::Skins: path = L"skins-smoke-test.png"; break;
             case Preview::Settings: path = L"settings-smoke-test.png"; break;
             case Preview::Death: path = L"death-smoke-test.png"; break;
             case Preview::Spikes: path = L"spike-smoke-test.png"; break;
@@ -731,6 +738,9 @@ void Game::render() const {
     // 绘制步骤四：主题材质、高路、移动轨迹和预警，让地图的可探索区域更清楚。
     drawTerrain(world);
     drawAdventureScene(world);
+    // 危险物保留原碰撞边界，补上深色轮廓，避免与暖色远景混在一起。
+    setlinestyle(PS_SOLID, 1);
+    setlinecolor(RGB(99, 45, 69));
     // 绘制步骤五：使用尖刺活动模块的实时外框画三角形，伸长时变为更鲜明的红色。
     for (std::size_t i = 0; i < world.level.spikes.size(); ++i) {
         const auto spike = screenRect(world.spikeActivity.bounds(i, world.level.spikes[i]));
@@ -738,7 +748,7 @@ void Game::render() const {
             {static_cast<LONG>(spike.x + spike.w / 2), static_cast<LONG>(spike.y)},
             {static_cast<LONG>(spike.right()), static_cast<LONG>(spike.bottom())}};
         setfillcolor(spike.h > world.level.spikes[i].h + 1 ? RGB(255, 64, 82) : RGB(255, 105, 128));
-        solidpolygon(points, 3);
+        fillpolygon(points, 3);
     }
     // 绘制步骤六：上排尖刺向下绘制，顶部支架固定，夹击陷阱使用联动后的高度。
     for (const auto& trap : world.level.overheadTraps) {
@@ -748,7 +758,7 @@ void Game::render() const {
             {static_cast<LONG>(r.right()), static_cast<LONG>(r.y)},
             {static_cast<LONG>(r.x + r.w / 2), static_cast<LONG>(r.bottom())}};
         setfillcolor(trap.style == TrapStyle::Crusher ? RGB(255, 154, 90) : RGB(186, 136, 255));
-        solidpolygon(points, 3);
+        fillpolygon(points, 3);
     }
     // 绘制步骤七：一面旗帜对应一处存档点，当前重生点用亮绿色、尚未到达的用暗绿色。
     for (std::size_t i = 0; i < world.level.checkpoints.size(); ++i) {
@@ -761,6 +771,7 @@ void Game::render() const {
     // 只有必须击败 BOSS 的第 15 关会在 BOSS 存活时把终点画成暗红色；第 5、10 关的终点始终开放。
     box(goal, world.level.boss && world.level.bossGate && world.bossHealth > 0 ? RGB(130, 80, 80) : RGB(234, 183, 80));
     box({goal.x + 5, goal.y + 5, 22, 47}, RGB(76, 61, 42));
+    label(static_cast<int>(goal.x) - 3, static_cast<int>(goal.y) - 29, L"终点", 18, RGB(60, 38, 42));
     label(static_cast<int>(goal.x) - 4, static_cast<int>(goal.y) - 30, L"终点", 18, RGB(255, 221, 132));
     drawCombatScene(world);
     // 绘制步骤七：鲸鱼娘随奔跑、起跳和落地播放动作，HUD 显示本关探索奖励。

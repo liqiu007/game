@@ -265,11 +265,15 @@ int runSelfTests() {
         menu.activate();
         check(!menu.settings.showHints, "Hint toggle must change value");
         menu.selected = 1;
-        menu.activate(); menu.activate();
-        // 设置里只保留 DeepSeek 一个角色，重复确认不会换形象。
-        check(menu.itemText(1).find(L"DeepSeek") != std::wstring::npos, "DeepSeek character selection missing");
-        check(menu.itemText(1).find(L"Claude") == std::wstring::npos, "AI roles must not be offered in settings");
-        check(menu.settings.playerPalette == 0, "Character selection must stay on DeepSeek");
+        // 衣橱支持键盘预览和返回，不把预览配色写入当前游戏。
+        check(menu.itemText(1).find(L"DeepSeek") != std::wstring::npos, "Skin entry missing");
+        menu.activate();
+        check(menu.page == Page::Skins && menu.selected == 0 && menu.itemCount() == 6, "Wardrobe navigation");
+        menu.move(1);
+        check(menu.itemText(menu.selected).find(L"海盐青") != std::wstring::npos &&
+              menu.settings.playerPalette == 0, "Preview must not change equipment");
+        menu.back();
+        check(menu.page == Page::Settings && menu.selected == 1, "Esc must return to skin entry");
         menu.selected = 2;
         menu.activate();
         check(menu.settings.frameLimit == 60, "Frame limit toggle must switch to 60 FPS");

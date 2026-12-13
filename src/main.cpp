@@ -23,6 +23,7 @@ int main(int argc, char* argv[]) {
         if (option == "--map-smoke-test") preview = game::Preview::Map;
         if (option == "--menu-smoke-test") preview = game::Preview::Home;
         if (option == "--levels-smoke-test") preview = game::Preview::Levels;
+        if (option == "--skins-smoke-test") preview = game::Preview::Skins;
         if (option == "--settings-smoke-test") preview = game::Preview::Settings;
         if (option == "--traps-smoke-test") preview = game::Preview::Traps;
         if (option == "--modes-smoke-test") preview = game::Preview::Modes;

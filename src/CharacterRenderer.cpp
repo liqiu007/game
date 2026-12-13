@@ -47,11 +47,14 @@ void drawSprite(int frame, float cx, float bottom, float sx, float sy, int facin
         const auto color = spriteSet == 2 ? geminiSprites::Palette[index]
             : (spriteSet == 1 ? aiSprites::Palette[index] : sprites::Palette[index]);
         int r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
-        // 两种可选海洋配色只调整蓝色区域，白围裙、肤色和米饭不受影响。
+        // 只染蓝色区域。商店配色按原像素亮度保留发丝和衣褶的阴影。
         if (spriteSet == 0 && palette && b > r + 25 && b > g + 10) {
-            if (palette == 6) { r = 245; g = 184; b = 65; }
-            else if (palette == 7) { r = 240; g = 100; b = 140; }
-            else if (palette == 1) { g = std::min(255, g + 55); b = std::max(g, b - 10); }
+            if (palette == 6 || palette == 7) {
+                int light = (r + g + b) / 3;
+                r = std::min(255, light * 3 / 2);
+                g = palette == 6 ? light : light * 2 / 3;
+                b = palette == 6 ? light / 3 : light * 9 / 10;
+            } else if (palette == 1) { g = std::min(255, g + 55); b = std::max(g, b - 10); }
             else { r = std::min(255, r + 45); }
         }
         const int px = facing >= 0 ? x : 63 - x;

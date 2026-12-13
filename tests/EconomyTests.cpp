@@ -329,7 +329,40 @@ void runEconomyTests() {
     shop.activate(); shop.click(310,375); expect(account.coins==0 && account.grenades==2, "Restock failed");
     expect(shop.activate()==MenuAction::Denied && !shop.shopModal, "Insufficient funds opened dialog");
     shop.selected=0; expect(shop.activate()==MenuAction::Owned && !shop.shopModal, "Owned item opened dialog");
-    std::filesystem::remove(account.path); account=previousWallet;
+    // 衣橱使用临时钱包。锁定款能试穿但不能扣费，已购款和免费款都能重新装备。
+    const auto skinFolder = testRoot / ("game-skins-" + testId);
+    Account wardrobeAccount;
+    expect(wardrobeAccount.login(L"换装测试", skinFolder) && wardrobeAccount.earn(110) &&
+        wardrobeAccount.buy(0), "Wardrobe profile setup failed");
+    std::filesystem::remove(account.path);
+    account = wardrobeAccount;
+    Menu skins;
+    skins.page = Page::Settings;
+    skins.settings.playerPalette = account.equippedPalette;
+    skins.click(110, 314);
+    expect(skins.page == Page::Skins && skins.selected == 3, "Wardrobe did not select equipped gold");
+    skins.hover(110, 484);
+    expect(skins.selected == 4 && skins.activate() == MenuAction::Denied && !skins.shopModal &&
+        account.coins == 80 && account.owned == 1 && account.equippedPalette == 6, "Locked skin changed wallet");
+    skins.click(110, 366);
+    expect(account.equippedPalette == 2 && skins.settings.playerPalette == 2, "Free skin not equipped");
+    Account reloadedSkin;
+    expect(reloadedSkin.login(L"换装测试", skinFolder) && reloadedSkin.equippedPalette == 2 &&
+        reloadedSkin.coins == 80, "Wardrobe selection did not persist");
+    // 模拟存档不可用，不应留下只在本次运行中生效的假装备。
+    account.ready = false;
+    expect(skins.click(110, 250) == MenuAction::Denied && skins.settings.playerPalette == 2,
+        "Failed save changed active skin");
+    account.ready = true;
+    skins.selected = 2;
+    skins.move(1);
+    skins.activate();
+    expect(account.equippedPalette == 6 && account.coins == 80, "Re-equipping gold charged coins");
+    skins.click(110, 544);
+    expect(skins.page == Page::Settings && skins.selected == 1, "Click did not return from wardrobe");
+    std::filesystem::remove(account.path);
+    std::filesystem::remove(skinFolder);
+    account = previousWallet;
     shop.selected = 4; shop.activate(); expect(shop.page == Page::Home, "Shop return failed");
     // 局内商店先关闭购买弹窗，再通过返回项恢复游戏。
     shop.openPlayShop();

@@ -2,6 +2,7 @@
 // 依赖：EasyX + Msimg32.lib（AlphaBlend 用）
 
 #include "RetroUI.h"
+#include <algorithm>
 
 #pragma comment(lib, "Msimg32.lib")
 
@@ -112,46 +113,50 @@ void DrawTranslucentPanel(int x, int y, int width, int height,
     setlinecolor(RGB(160, 125, 75));   rectangle(x + 2, y + 2, right - 2, bottom - 2);
 }
 
-// 复古按钮（含扩展重载）
+// 木牌采用切角轮廓和低对比度木纹，选中时用琥珀色镶边提示焦点。
 void DrawRetroButton(int x, int y, int width, int height,
                      const std::wstring& text, bool isSelected, bool enabled,
                      COLORREF body) {
     setlinestyle(PS_SOLID, 1);
     const int right = x + width, bottom = y + height;
 
-    const COLORREF frame  = isSelected ? RGB(95, 60, 32) : RGB(70, 45, 30);
-    const COLORREF shadow = RGB(35, 22, 14);
+    const bool focus = enabled && isSelected;
+    if (!enabled) body = RGB(203, 189, 163);
 
-    // 外层：硬阴影 + 深棕边框
-    FillRetroRect(x + 4, y + 4, right + 4, bottom + 4, shadow);
-    FillRetroRect(x, y, right, bottom, frame);
-    if (isSelected) {
-        // 选中时边框加粗一圈
-        setlinecolor(RGB(255, 215, 110));
-        rectangle(x - 2, y - 2, right + 2, bottom + 2);
+    // 两个交叠的矩形形成像素切角，不做亮白倒角和黑色厚底。
+    auto board = [&](int inset, int offset, COLORREF color) {
+        int l = x + inset, t = y + inset + offset;
+        int r = right - inset, b = bottom - inset + offset;
+        FillRetroRect(l + 4, t, r - 4, b, color);
+        FillRetroRect(l, t + 4, r, b - 4, color);
+    };
+    board(0, 2, RGB(145, 112, 79));
+    board(0, 0, enabled ? RGB(84, 55, 36) : RGB(151, 128, 102));
+    if (focus) board(2, 0, RGB(239, 180, 76));
+    board(focus ? 4 : 2, 0, body);
+
+    // 每行木纹长短不同，随按钮位置固定，移动光标时不会闪动。
+    const COLORREF grain = RGB(GetRValue(body) + 9, GetGValue(body) + 7, GetBValue(body) + 4);
+    for (int row = 0; row * 6 + 14 < height; ++row) {
+        int top = y + 7 + row * 6;
+        for (int left = x + 9 + (row * 23 + y) % 47; left < right - 12; left += 59)
+            FillRetroRect(left, top, std::min(left + 12 + (left + row) % 22, right - 9), top, grain);
     }
-
-    // 中间层：主体底色（禁用项退化为纸灰）
-    if (enabled) {
-        FillRetroRect(x + 4, y + 4, right - 4, bottom - 4, body);
-        FillRetroRect(x + 4, y + 4, right - 4, y + 8, RGB(235, 225, 200)); // 顶部高光
-        FillRetroRect(x + 4, y + 4, x + 8, bottom - 4, RGB(225, 212, 180)); // 左侧高光
-        FillRetroRect(x + 5, bottom - 8, right - 5, bottom - 5, RGB(0, 0, 0)); // 底部暗边
-    } else {
-        FillRetroRect(x + 4, y + 4, right - 4, bottom - 4, RGB(176, 166, 148));
-        FillRetroRect(x + 4, y + 4, right - 4, y + 8, RGB(205, 198, 180));
+    if (focus && width >= 160) {
+        for (int cx : {x + 17, right - 17}) {
+            int cy = y + height / 2;
+            FillRetroRect(cx - 4, cy - 1, cx + 4, cy + 1, RGB(255, 215, 128));
+            FillRetroRect(cx - 2, cy - 4, cx + 2, cy + 4, RGB(255, 215, 128));
+        }
     }
-
-    // 最内层：居中文字
-    COLORREF fg = !enabled ? RGB(80, 66, 53)
-                 : (isSelected ? RGB(255, 242, 176) : RGB(245, 235, 210));
+    const COLORREF fg = enabled ? RGB(255, 247, 220) : RGB(84, 69, 55);
     const int size = height < 40 ? 16 : 20;
     DrawRetroTextCentered(x + width / 2, y + (height - size) / 2, text, size, fg, true, enabled ? 1 : 0);
 }
 
 void DrawRetroButton(int x, int y, int width, int height,
                      const std::wstring& text, bool isSelected, bool enabled) {
-    const COLORREF body = isSelected ? RGB(60, 140, 90) : RGB(120, 82, 48); // 绿 / 木头棕
+    const COLORREF body = isSelected ? RGB(44, 101, 80) : RGB(128, 81, 51); // 绿 / 木头棕
     DrawRetroButton(x, y, width, height, text, isSelected, enabled, body);
 }
 

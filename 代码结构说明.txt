@@ -198,7 +198,10 @@ src/RetroUI.h / RetroUI.cpp
     局内 HUD 和暂停页位于 Game.cpp。按钮布局与鼠标判定共用 960×640 逻辑坐标。
 
 src/Menu.cpp
-  - 主页面、模式选择、选关卡片（星级、锁图标）、设置、商店的绘制与交互。
+  - 主页面、模式选择、选关卡片（星级、锁图标）、设置、角色衣橱和商店的绘制与交互。
+  - 设置 → DeepSeek 娘皮肤。悬停只预览，确认时调用 Account::equipPalette，
+    保存成功后才切换角色配色。购买仍由商店处理。
+  - 右侧预览和关卡背景共用 SceneRenderer.cpp 中的 drawLandscape。
 
 src/DisplayLayout.h
   - 3:2 逻辑画布在不同窗口比例下的居中换算，黑边不响应点击。

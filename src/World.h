@@ -107,7 +107,7 @@ struct Player {
 };
 // 每关的展示信息：关名后缀、选关界面的一句话玩法、进入关卡后的底部提示。
 // 选关页与 HUD 都从这里取文案，避免关名和玩法说明在两个文件里各写一份而走样。
-struct LevelInfo { const wchar_t* name; const wchar_t* tagline; const wchar_t* hint; };
+struct LevelInfo { const wchar_t* name; const wchar_t* tagline; const wchar_t* hint; int theme; };
 LevelInfo levelInfo(int chapter);
 // 难度档 1~5：由关卡序号推出，选关界面用它画出星级，也用来决定追加压力的多少。
 int levelDifficulty(int chapter);

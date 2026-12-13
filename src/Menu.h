@@ -6,12 +6,12 @@
 #include <vector>
 
 namespace game {
-enum class Page { Home, Modes, Levels, Settings, Shop, Playing };
+enum class Page { Home, Modes, Levels, Settings, Skins, Shop, Playing };
 enum class MenuAction { None, Start, Continue, Exit, Owned, Denied };
 // 登录界面提交结果：区分继续等待、登录成功、主动退出、空昵称拦截与存储目录不可写/损坏错误。
 enum class LoginResult { Pending, LoggedIn, Exit, RejectedEmpty, RejectedStorage };
 struct GameSettings {
-    // 设置在本次运行中生效：提示开关、三种角色配色、绘制帧率上限。
+    // 角色配色随昵称保存，其他设置在本次运行中生效。
     bool showHints = true;
     int playerPalette = 0;
     int frameLimit = 120;

@@ -16,12 +16,17 @@
 namespace game {
 namespace {
 void fill(int x, int y, int r, int b, COLORREF color) { setfillcolor(color); solidrectangle(x, y, r, b); }
-void triangle(int x, int y, int width, int height, COLORREF color) {
-    POINT points[3]{{x, y + height}, {x + width / 2, y}, {x + width, y + height}};
-    setfillcolor(color); solidpolygon(points, 3);
-}
-void text(int x, int y, const std::wstring& value, COLORREF color) {
-    settextstyle(18, 0, L"Microsoft YaHei"); settextcolor(color); outtextxy(x, y, value.c_str());
+// 深色描边让浅色敌人名、预警和文字弹幕在天空与地形上都可辨认。
+void text(int x, int y, const std::wstring& value, COLORREF color, int size = 18) {
+    settextstyle(size, 0, L"Microsoft YaHei");
+    settextcolor(RGB(49, 38, 52));
+    int border = size >= 30 ? 2 : 1;
+    outtextxy(x + border, y, value.c_str());
+    outtextxy(x - border, y, value.c_str());
+    outtextxy(x, y + border, value.c_str());
+    outtextxy(x, y - border, value.c_str());
+    settextcolor(color);
+    outtextxy(x, y, value.c_str());
 }
 // 从星弹的当前位置沿已飞过的曲线回采，拖尾只参与绘制。
 void drawStarTrail(const Projectile& shot, float cameraX) {
@@ -56,8 +61,10 @@ void drawFourPointStar(int cx, int cy, float outerR, float innerR, float angle, 
         pts[i].x = cx + static_cast<LONG>(std::round(std::cos(a) * r));
         pts[i].y = cy + static_cast<LONG>(std::round(std::sin(a) * r));
     }
+    setlinestyle(PS_SOLID, 1);
+    setlinecolor(RGB(93, 51, 77));
     setfillcolor(fillCol);
-    solidpolygon(pts, 8);
+    fillpolygon(pts, 8);
     POINT core[8];
     for (int i = 0; i < 8; ++i) {
         const float a = angle + i * 0.78539816f;
@@ -69,83 +76,143 @@ void drawFourPointStar(int cx, int cy, float outerR, float innerR, float angle, 
     solidpolygon(core, 8);
 }
 }
+namespace {
+// 像素缓冲区直接使用 0xRRGGBB。各层从远到近逐渐变深，留出角色和弹幕的对比度。
+struct LandscapeColors {
+    DWORD sky, horizon, sun, cloud, ridge, slope, middle, nearHill;
+};
+constexpr LandscapeColors scenes[]{
+    {0x579bcc, 0xffe7bc, 0xffefab, 0xfff2d9, 0x91adbb, 0x7796ab, 0x608e88, 0x396963}, // 晴空山谷
+    {0xb77273, 0xffcf91, 0xffebad, 0xf1b789, 0xc8836e, 0xb36c61, 0x975860, 0x653f50}, // 夕照峡谷
+    {0x407881, 0xc0d6ae, 0xffefbc, 0xbad6bd, 0x719d93, 0x59888a, 0x417274, 0x27525b}, // 雾林
+    {0x3c416d, 0xe3a6ad, 0xffd3a4, 0xac89aa, 0x8f7699, 0x786991, 0x57557e, 0x363e63}, // 霓虹城
+    {0x723c50, 0xf59a68, 0xffce86, 0xdc8063, 0xb46055, 0x904752, 0x70374a, 0x472b40}, // 熔岩要塞
+    {0x202d57, 0x9879a0, 0xffebc0, 0x716997, 0x665d88, 0x565583, 0x434971, 0x293859}  // 无尽星夜
+};
+
+// 以小画布的像素为单位画色块，超出画面的山峰、云层在这里统一裁切。
+constexpr int sceneW = 320, sceneH = 214;
+void block(DWORD* pixels, int x, int y, int w, int h, DWORD color) {
+    const int left = std::max(0, x), right = std::min(sceneW, x + w);
+    if (left >= right) return;
+    for (int row = std::max(0, y); row < std::min(sceneH, y + h); ++row)
+        std::fill(pixels + row * sceneW + left, pixels + row * sceneW + right, color);
+}
+
+// 天空分段过渡，仅在夜景加入稀疏的星光。日月保持固定，云随远景缓慢移动。
+void drawSky(DWORD* pixels, const LandscapeColors& c, int theme, int scroll) {
+    block(pixels, 0, 136, sceneW, sceneH - 136, c.horizon);
+    for (int band = 0; band < 17; ++band) {
+        auto mix = [&](int shift) {
+            int a = (c.sky >> shift) & 255, b = (c.horizon >> shift) & 255;
+            return a + (b - a) * band / 17;
+        };
+        block(pixels, 0, band * 8, sceneW, 8, (mix(16) << 16) | (mix(8) << 8) | mix(0));
+    }
+    if (theme == 5 || theme == 3) {
+        for (int i = 0; i < 55; ++i) {
+            int x = (47 * i + i * i) % sceneW, y = 12 + (i * 37) % 77;
+            block(pixels, x, y, 1, 1, c.sun);
+            if (i % 8 == 0) {
+                block(pixels, x - 1, y, 3, 1, c.sun);
+                block(pixels, x, y - 1, 1, 3, c.sun);
+            }
+        }
+    }
+    for (int dy = -16; dy <= 16; ++dy) {
+        int half = static_cast<int>(std::sqrt(272 - dy * dy));
+        int edge = theme == 5 ? std::min(half, 9 - half + dy / 3) : half;
+        if (edge > -half) block(pixels, 250 - half, 60 + dy, half + edge, 1, c.sun);
+    }
+    for (int i = 0; i < 6; ++i) {
+        int x = (i * 73 + 438 - scroll % 438) % 438 - 86;
+        int y = 42 + (i * 23) % 52;
+        int size = 6 + (i * 3) % 5;
+        block(pixels, x, y, size * 7, 3, c.cloud);
+        block(pixels, x + size, y - 4, size * 5, 5, c.cloud);
+        block(pixels, x + size * 2, y - 9, size * 2, 6, c.cloud);
+        block(pixels, x + size * 2 + 4, y - 11, size, 3, c.cloud);
+        block(pixels, x + size * 5, y + 5, size * 3, 1, c.cloud);
+    }
+}
+
+// 按世界坐标计算山脊，滚动时保持每个山峰、松树和楼塔的位置稳定。
+void drawHills(DWORD* pixels, const LandscapeColors& c, int theme, int scroll) {
+    for (int x = 0; x < sceneW; ++x) {
+        int u = x + scroll / 3;
+        int side = u % 122 - 61;
+        int distance = std::abs(side);
+        int peak = 75 + (u / 122 * 13) % 25;
+        int top = peak + distance * 4 / 5 + (u % 11) / 4;
+        if (theme == 1) top = peak + std::max(0, distance - 17) / 5 * 7;
+        block(pixels, x, top, 1, sceneH, side < 0 ? c.ridge : c.slope);
+        if (theme == 0 && distance < 19)
+            block(pixels, x, top, 1, (19 - distance) / 2 + (u % 7) / 2,
+                  side < 0 ? 0xfff3dc : 0xc0d1d6);
+    }
+    // 中景和近景分别滚动。先画山坡，再补上各主题的轮廓。
+    for (int layer = 1; layer <= 2; ++layer) {
+        DWORD color = layer == 1 ? c.middle : c.nearHill;
+        for (int x = -30; x < sceneW; ++x) {
+            int u = x + 96 + scroll * layer;
+            int top = 113 + layer * 33 + static_cast<int>(12 * std::sin(u * 0.035) + 6 * std::sin(u * 0.077));
+            block(pixels, x, top, 1, sceneH, color);
+            if (theme == 3 || theme == 4) {
+                if (u % 21 != 0) continue;
+                int roof = top - 22 - (u / 21 * 17) % 35;
+                block(pixels, x, roof, 18, 82, color);
+                if (theme == 3) {
+                    block(pixels, x + 5, roof - 5, 9, 6, color);
+                    block(pixels, x + 9, roof - 14, 1, 10, color);
+                    for (int j = 0; j < 4; ++j)
+                        block(pixels, x + 3, roof + 5 + 6 * j, j % 2 ? 4 : 10, 2, c.ridge);
+                } else {
+                    for (int dx = 0; dx <= 14; dx += 7)
+                        block(pixels, x + dx, roof - 4, 4, 4, color);
+                    block(pixels, x + 8, roof + 9, 2, 6, c.cloud);
+                }
+            } else if (theme == 1) {
+                if (u % 38 == 0) {
+                    block(pixels, x, top - 21, 27, 44, color);
+                    block(pixels, x - 2, top - 22, 31, 4, color);
+                }
+            } else if (u % 10 == 0) {
+                int size = (theme == 2 ? 10 : 4) + (u / 10 * 7) % 8;
+                for (int step = 0; step < 3; ++step) {
+                    int radius = size / 3 + step * 2;
+                    for (int d = 0; d <= radius; ++d)
+                        block(pixels, x - d, top - size * 2 + step * size / 2 + d * 2, 2 * d + 1, 2, color);
+                }
+            }
+        }
+    }
+}
+}
+
+// 用最近邻放大像素画，静止镜头直接复用上一帧。所有画面仅使用显示坐标。
+void drawLandscape(int x, int y, int width, int height, int theme, float camera) {
+    static IMAGE landscape(sceneW, sceneH);
+    static int lastTheme = -1, lastScroll = -1;
+    int scroll = static_cast<int>(camera / 18);
+    if (theme != lastTheme || scroll != lastScroll) {
+        const auto& colors = scenes[theme];
+        DWORD* pixels = GetImageBuffer(&landscape);
+        drawSky(pixels, colors, theme, scroll / 6);
+        drawHills(pixels, colors, theme, scroll);
+        lastTheme = theme;
+        lastScroll = scroll;
+    }
+    HDC canvas = GetImageHDC(GetWorkingImage());
+    SetStretchBltMode(canvas, COLORONCOLOR);
+    StretchBlt(canvas, x, y, width, height, GetImageHDC(&landscape), 0, 0, sceneW, sceneH, SRCCOPY);
+}
 void drawBackground(const World& w) {
-    // 第一步：按关卡选择天空底色，逐行渐变，所有图案都只影响显示、不参与碰撞。
-    const COLORREF skies[]{RGB(31, 74, 95), RGB(74, 43, 67), RGB(13, 41, 42), RGB(18, 18, 48), RGB(49, 18, 29), RGB(12, 20, 48)};
-    const int theme = w.level.theme;
-    const COLORREF sky = skies[theme];
-    for (int y = 0; y < ScreenHeight; ++y) {
-        const int shade = y / 22;
-        setlinecolor(RGB(GetRValue(sky) + shade, GetGValue(sky) + shade, GetBValue(sky) + shade));
-        line(0, y, ScreenWidth, y);
-    }
-    const int drift = static_cast<int>(w.cameraX() * 0.22f) % 240;
-    // 远处云层和近处微粒沿不同速度移动，参考上游程序化层次背景的做法。
-    if (theme < 3) {
-        for (int i = 0; i < 5; ++i) {
-            const int x = static_cast<int>(std::fmod(i * 251.0f + w.elapsed * (3 + i), 1250.0f)) - 160 - drift / 3;
-            const int y = 160 + i * 34;
-            setfillcolor(theme == 1 ? RGB(111, 72, 91) : RGB(52, 89, 105));
-            solidellipse(x, y, x + 160, y + 24); solidellipse(x + 30, y - 12, x + 105, y + 22);
-        }
-    }
-    // 第二步：每个主题使用独有的轮廓、配色与装饰，镜头移动时产生轻微视差。
-    if (theme == 0) {
-        setfillcolor(RGB(245, 221, 139)); solidcircle(780, 185, 36);
-        for (int x = -240; x < 1200; x += 240) {
-            triangle(x - drift, 255, 330, 390, RGB(39, 100, 106));
-            triangle(x - drift + 70, 360, 280, 290, RGB(31, 77, 79));
-        }
-        fill(0, 615, 960, 640, RGB(37, 94, 65));
-    } else if (theme == 1) {
-        setfillcolor(RGB(241, 151, 113)); solidcircle(750, 220, 54);
-        for (int x = -240; x < 1200; x += 240) {
-            fill(x - drift, 330, x - drift + 95, 640, RGB(99, 62, 71));
-            fill(x - drift + 105, 450, x - drift + 190, 640, RGB(66, 45, 61));
-            setlinecolor(RGB(136, 90, 93)); line(x - drift, 375, x - drift + 94, 375);
-        }
-    } else if (theme == 2) {
-        setfillcolor(RGB(161, 207, 166)); solidcircle(775, 185, 31);
-        for (int x = -240; x < 1200; x += 120) {
-            fill(x - drift + 32, 320, x - drift + 45, 640, RGB(20, 49, 46));
-            triangle(x - drift - 20, 195 + (x / 120 % 2) * 25, 120, 330, RGB(23, 66, 56));
-        }
-    } else if (theme == 3) {
-        setlinecolor(RGB(41, 39, 78));
-        for (int x = 0; x < 960; x += 48) line(x, 110, x, 640);
-        for (int y = 110; y < 640; y += 48) line(0, y, 960, y);
-        for (int x = -240; x < 1200; x += 240) {
-            fill(x - drift + 40, 180, x - drift + 130, 235, RGB(27, 35, 69));
-            fill(x - drift + 48, 191, x - drift + 119, 194, RGB(66, 154, 192));
-            fill(x - drift + 48, 207, x - drift + 90, 210, RGB(124, 83, 172));
-        }
-    } else if (theme == 4) {
-        for (int x = -240; x < 1200; x += 240) {
-            triangle(x - drift, 240, 280, 400, RGB(67, 28, 38));
-            fill(x - drift + 20, 150, x - drift + 42, 640, RGB(38, 19, 29));
-        }
-        fill(0, 605, 960, 640, RGB(172, 48, 36));
-        setlinecolor(RGB(255, 141, 57));
-        for (int x = 0; x < 960; x += 12) line(x, 612 + static_cast<int>(std::sin(x * 0.03f + w.elapsed) * 4), x + 8, 615);
-    } else {
-        for (int i = 0; i < 65; ++i) {
-            setfillcolor(RGB(109, 145, 201)); solidcircle((i * 137 + 31) % 960, 120 + (i * 59) % 420, i % 3 == 0 ? 2 : 1);
-        }
-        for (int x = -240; x < 1200; x += 120)
-            fill(x - drift, 450 + (x / 120 % 3) * 25, x - drift + 70, 640, RGB(24, 36, 67));
-    }
-    // 主题粒子只装饰远景：林中萤火、实验室能量点、要塞余烬与山谷光尘。
-    for (int i = 0; i < 28; ++i) {
-        const int x = (i * 137 + 73 - drift + 960) % 960;
-        const int y = 190 + (i * 79) % 380 + static_cast<int>(std::sin(w.elapsed + i) * 6);
-        setfillcolor(theme == 4 ? RGB(226, 111, 65) : (theme == 2 ? RGB(150, 193, 115) : RGB(118, 151, 171)));
-        solidcircle(x, y, i % 4 == 0 ? 2 : 1);
-    }
+    drawLandscape(0, 0, ScreenWidth, ScreenHeight, w.level.theme, w.cameraX());
 }
 void drawTerrain(const World& w) {
     // 第一步：每种主题提供独立顶面和底材，不改变真实地形外框。
-    const COLORREF base[]{RGB(71, 78, 65), RGB(114, 76, 64), RGB(44, 74, 65), RGB(46, 49, 79), RGB(72, 43, 49), RGB(46, 56, 89)};
-    const COLORREF top[]{RGB(130, 185, 109), RGB(224, 167, 110), RGB(106, 191, 143), RGB(107, 211, 230), RGB(231, 137, 82), RGB(148, 159, 239)};
+    const COLORREF base[]{RGB(124, 82, 57), RGB(114, 76, 64), RGB(44, 74, 65), RGB(46, 49, 79), RGB(72, 43, 49), RGB(46, 56, 89)};
+    const COLORREF top[]{RGB(153, 202, 91), RGB(224, 167, 110), RGB(106, 191, 143), RGB(107, 211, 230), RGB(231, 137, 82), RGB(148, 159, 239)};
     for (std::size_t i = 0; i < w.level.platforms.size(); ++i) {
         if (!w.platformSolid(i)) continue;
         const auto& p = w.level.platforms[i];
@@ -156,6 +223,15 @@ void drawTerrain(const World& w) {
         for (const auto& f : w.level.fragile) if (f.index == i) { fragile = true; touched = f.touched; }
         fill(x, y, right - 1, bottom - 1, fragile ? RGB(135, 94, 69) : base[w.level.theme]);
         fill(x, y, right - 1, y + 4, touched ? RGB(255, 116, 75) : top[w.level.theme]);
+        // 用深色外缘和浅色砖面把平台从远山中分离出来。
+        if (!fragile) {
+            const COLORREF stone = base[w.level.theme];
+            const COLORREF edge = RGB(GetRValue(stone) + 34, GetGValue(stone) + 27, GetBValue(stone) + 18);
+            fill(x, y + 5, right - 1, y + 7, RGB(53, 44, 46));
+            fill(x, bottom - 3, right - 1, bottom - 1, RGB(53, 44, 46));
+            for (int tx = x + 24; tx < right - 3; tx += 30)
+                fill(tx, y + 9, std::min(tx + 12, right - 1), y + 10, edge);
+        }
         // 第二步：石块接缝、桥面裂纹与草沿区分可站立表面和危险机关。
         setlinecolor(RGB(38, 42, 49));
         for (int tx = x + 20; tx < right; tx += 30) {
@@ -210,7 +286,9 @@ void drawAdventureScene(const World& w) {
     for (const auto& f : w.level.fallingSpikes) {
         const int x = static_cast<int>(f.body.x - w.cameraX()), y = static_cast<int>(f.body.y);
         POINT points[]{{x, y}, {x + 24, y}, {x + 12, y + 32}};
-        setfillcolor(f.phase == FallingPhase::Warning ? RGB(255, 209, 98) : RGB(234, 112, 148)); solidpolygon(points, 3);
+        setlinecolor(RGB(99, 45, 69));
+        setfillcolor(f.phase == FallingPhase::Warning ? RGB(255, 209, 98) : RGB(234, 112, 148));
+        fillpolygon(points, 3);
         if (f.phase == FallingPhase::Warning) {
             text(x + 5, y - 24, L"!", RGB(255, 228, 120));
             setlinestyle(PS_DOT, 1); setlinecolor(RGB(241, 186, 97)); line(x + 12, y + 35, x + 12, 300); setlinestyle(PS_SOLID, 1);
@@ -310,9 +388,8 @@ void drawCombatScene(const World& w) {
                 pink ? RGB(255, 118, 198) : RGB(255, 224, 96), RGB(255, 252, 230));
         }
         const wchar_t* names[]{L"Claude", L"GPT", L"Grok", L"Gemini"};
-        settextstyle(12, 0, L"Microsoft YaHei");
-        settextcolor(avatar == 3 ? RGB(210, 185, 255) : RGB(255, 220, 170));
-        outtextxy(static_cast<int>(enemy.body.x - camera), static_cast<int>(enemy.body.y - 18), names[avatar]);
+        text(static_cast<int>(enemy.body.x - camera), static_cast<int>(enemy.body.y - 18),
+             names[avatar], avatar == 3 ? RGB(226, 204, 255) : RGB(255, 232, 193), 13);
     }
     for (const auto& saw : w.level.saws) {
         if (saw.body.right() < camera - 8 || saw.body.x > camera + ScreenWidth + 8) continue;
@@ -372,8 +449,8 @@ void drawCombatScene(const World& w) {
         if (shot.kind == ShotKind::Ban) putimage(static_cast<int>(shot.body.x - camera), static_cast<int>(shot.body.y), &banImage);
         else if (shot.kind == ShotKind::Text) {
             // 字符串弹幕按弹丸自带的文字绘制，内容与碰撞盒宽度一起由发射方决定。
-            settextstyle(36, 0, L"Microsoft YaHei"); settextcolor(RGB(255,220,110));
-            outtextxy(static_cast<int>(shot.body.x - camera), static_cast<int>(shot.body.y), shot.text.c_str());
+            text(static_cast<int>(shot.body.x - camera), static_cast<int>(shot.body.y),
+                 shot.text, RGB(255, 222, 111), 36);
         } else if (shot.kind == ShotKind::Star) {
             // Gemini 金/粉双色旋转四芒星弹幕，尺寸略大于碰撞中心以突出视觉轮廓。
             const int sx = static_cast<int>(shot.body.x + shot.body.w * 0.5f - camera);

@@ -1181,7 +1181,7 @@ void ensureTailThreats(Level& level, int stage, std::size_t secondFlagPlatform, 
 // 每关的展示信息：选关界面与关卡内提示都从这里取，避免关名与玩法说明各写一份。
 LevelInfo levelInfo(int chapter) {
     const auto& stage = Stages[std::clamp(chapter, 0, 14)];
-    return {stage.name, stage.tagline, stage.hint};
+    return {stage.name, stage.tagline, stage.hint, stage.theme};
 }
 
 // 难度档（1~5）：按关卡序号线性递增，选关界面用它画出星级。

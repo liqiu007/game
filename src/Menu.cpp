@@ -8,12 +8,14 @@
 #include "StarSystem.h"
 #include "World.h"
 #include "RetroUI.h"
+#include "SceneRenderer.h"
 #pragma warning(push)
 #pragma warning(disable: 4201)
 #include <graphics.h>
 #pragma warning(pop)
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace game {
 namespace {
@@ -39,16 +41,12 @@ void shopCoin(int x,int y) {
     setfillcolor(RGB(245,180,57)); solidcircle(x,y,10);
     setlinecolor(RGB(255,231,150)); circle(x,y,7); line(x,y-4,x,y+4);
 }
-void drawMenuButton(int x, int y, int w, int h, bool active, bool focused,
-                    COLORREF body, const std::wstring& label) {
-    DrawRetroButton(x, y, w, h, label, focused, active, body);
-    if (focused) {
-        setfillcolor(RGB(255, 215, 110));
-        solidrectangle(x + 2, y + 2, x + 8, y + 8);
-        solidrectangle(x + w - 8, y + 2, x + w - 2, y + 8);
-        solidrectangle(x + 2, y + h - 8, x + 8, y + h - 2);
-        solidrectangle(x + w - 8, y + h - 8, x + w - 2, y + h - 2);
-    }
+// 3～5 是敌人的图集编号，衣橱只列出玩家配色。
+constexpr int skinIds[]{0, 1, 2, 6, 7};
+constexpr int skinCount = static_cast<int>(std::size(skinIds));
+const wchar_t* paletteDisplayName(int palette);
+bool skinUnlocked(int palette) {
+    return palette < 3 || owned(palette - 6);
 }
 
 // 内嵌小卡片（右侧说明区 / 商店信息条共用）
@@ -62,41 +60,16 @@ void drawInsetCard(int x, int y, int w, int h) {
 // 菜单共用的像素山景，画在羊皮纸面板底层。
 void drawBackdrop() {
     setlinestyle(PS_SOLID, 1);
-    setbkcolor(RGB(86, 164, 220));
-    cleardevice();
-    fill(104, 36, 136, 100, RGB(255, 236, 140));
-    fill(92, 48, 148, 88, RGB(255, 236, 140));
-    fill(64, 128, 152, 144, RGB(238, 246, 255));
-    fill(80, 120, 136, 152, RGB(238, 246, 255));
-    fill(760, 116, 856, 132, RGB(238, 246, 255));
-    fill(784, 108, 832, 140, RGB(238, 246, 255));
-
-    POINT m1[]{ {0,520}, {120,360}, {250,520} };
-    POINT m2[]{ {150,520}, {280,392}, {410,520} };
-    POINT m3[]{ {760,520}, {880,375}, {960,520} };
-    setfillcolor(RGB(96, 140, 185)); solidpolygon(m1, 3);
-    setfillcolor(RGB(78, 120, 165)); solidpolygon(m2, 3);
-    setfillcolor(RGB(96, 140, 185)); solidpolygon(m3, 3);
-
-    fill(0, 520, 959, 548, RGB(94, 180, 90));
-    fill(0, 548, 959, 639, RGB(120, 76, 48));
-    setlinecolor(RGB(80, 50, 32));
-    for (int y = 548; y < 640; y += 22) line(0, y, 959, y);
-    for (int y = 548, row = 0; y < 640; y += 22, ++row)
-        for (int x = (row % 2) * 32; x < 960; x += 64) line(x, y, x, y + 22);
+    drawLandscape(0, 0, ScreenWidth, ScreenHeight, 0);
 }
-
-// 与羊皮纸风格协调的赭红尖刺示意
-void spike(int x, int y, bool downward) {
-    POINT points[3]{ {x, y}, {x + 24, y}, {x + 12, y + (downward ? 48 : -48)} };
-    setfillcolor(RGB(160, 90, 70));
-    solidpolygon(points, 3);
-}
-
 }
 int Menu::itemCount() const {
-    // 闯关模式内有十五关和返回按钮；无尽模式直接启动持续生成的地图。
-    return page == Page::Shop ? 5 : page == Page::Home ? 6 : (page == Page::Levels ? 16 : (page == Page::Settings ? 5 : (page == Page::Modes ? 3 : 0)));
+    if (page == Page::Skins) return skinCount + 1;
+    if (page == Page::Home) return 6;
+    if (page == Page::Settings || page == Page::Shop) return 5;
+    if (page == Page::Levels) return 16;
+    if (page == Page::Modes) return 3;
+    return 0;
 }
 bool Menu::enabled(int index) const {
     return index >= 0 && index < itemCount() && !(page == Page::Levels && index < 15 && index >= account.unlocked) && !(page == Page::Home && index == 1 && !hasSession);
@@ -124,13 +97,17 @@ std::wstring Menu::itemText(int index) const {
         // 十五张卡片动态生成短标题，返回按钮独立处理。
         return index == 15 ? L"返回游戏模式" : std::to_wstring(index + 1) + L" 关";
     }
+    if (page == Page::Skins) {
+        if (index == skinCount) return L"返回设置";
+        int palette = skinIds[index];
+        std::wstring name = paletteDisplayName(palette);
+        if (settings.playerPalette == palette) return name + L"    已装备";
+        if (!skinUnlocked(palette)) return name + L"    未解锁";
+        return name;
+    }
     if (page == Page::Settings) {
         if (index == 0) return std::wstring(L"操作提示   ") + (settings.showHints ? L"开启" : L"关闭");
-        if (index == 1) {
-            // 设置里只保留 DeepSeek 形象；商店购买的两种配色仍叠加在同一形象上。
-            const std::wstring suffix = settings.playerPalette == 6 ? L"（暖阳金）" : (settings.playerPalette == 7 ? L"（玫瑰红）" : L"");
-            return std::wstring(L"选择角色   DeepSeek") + suffix;
-        }
+        if (index == 1) return std::wstring(L"DeepSeek 娘皮肤   ") + paletteDisplayName(settings.playerPalette);
         if (index == 2) return L"帧率上限   " + std::to_wstring(settings.frameLimit) + L" FPS";
         if (index == 3) {
             const wchar_t* sizes[]{L"960 × 640", L"1200 × 800", L"1440 × 960", L"全屏（无边框）"};
@@ -202,6 +179,7 @@ void Menu::back() {
         page = Page::Playing;
         return;
     }
+    if (page == Page::Skins) { page = Page::Settings; selected = 1; return; }
     // 选关返回模式页，其余菜单返回首页，保留正在进行的游戏。
     if (page == Page::Levels) { page = Page::Modes; selected = 0; } else home();
 }
@@ -229,18 +207,47 @@ MenuAction Menu::activate() {
             if (!confirmPurchase) return MenuAction::None;
             bool ok = selected==3 ? account.buyPotion() : selected==2 ? account.buyGrenade() : account.buy(selected);
             if (!ok) { shopMessage=L"购买失败，请检查余额或存档"; return MenuAction::Denied; }
-            if (selected<2) { settings.playerPalette=6+selected; account.equipPalette(settings.playerPalette); }
+            if (selected < 2) settings.playerPalette = account.equippedPalette;
             shopMessage=selected==3 ? L"购买成功，药水已入库" : selected==2 ? L"购买成功，库存已增加 1 枚" : L"购买成功，已装备";
         } else if (selected==3 && account.potions >= Account::PotionLimit) { shopMessage=L"已达上限"; return MenuAction::Denied; }
         else if (selected==4) back();
-        else if (owned(selected)) { settings.playerPalette=6+selected; account.equipPalette(settings.playerPalette); shopMessage=L"已拥有，已装备"; return MenuAction::Owned; }
+        else if (owned(selected)) {
+            if (!account.equipPalette(6 + selected)) {
+                shopMessage = L"装备失败，请检查存档";
+                return MenuAction::Denied;
+            }
+            settings.playerPalette = account.equippedPalette;
+            shopMessage = L"已拥有，已装备";
+            return MenuAction::Owned;
+        }
         else if (account.coins<prices[selected]) { shopMessage=L"金币不足，还差 " + std::to_wstring(prices[selected]-account.coins) + L" 金币"; return MenuAction::Denied; }
         else { shopMessage.clear(); shopModal=true; confirmPurchase=false; }
+    } else if (page == Page::Skins) {
+        // 预览不写入账户。确认时只允许换装，锁定款必须在商店完成购买。
+        if (selected == skinCount) { back(); return MenuAction::None; }
+        int palette = skinIds[selected];
+        if (!skinUnlocked(palette)) {
+            shopMessage = L"请先在游戏商店解锁这款皮肤";
+            return MenuAction::Denied;
+        }
+        if (!account.equipPalette(palette)) {
+            shopMessage = L"装备失败，请检查存档";
+            return MenuAction::Denied;
+        }
+        settings.playerPalette = palette;
+        shopMessage.clear();
+        return MenuAction::Owned;
     } else if (page == Page::Settings) {
         // 第三步：修改可立即生效的设置，设置页面自身不改变世界状态。
         if (selected == 0) settings.showHints = !settings.showHints;
-        // 角色固定为 DeepSeek，确认键不再切换形象；只有商店购买的配色会改变外观。
-        else if (selected == 1) {}
+        // 打开衣橱时让光标落在当前装备的皮肤上。
+        else if (selected == 1) {
+            page = Page::Skins;
+            shopMessage.clear();
+            selected = 0;
+            for (int i = 0; i < skinCount; ++i)
+                if (skinIds[i] == settings.playerPalette) selected = i;
+        }
         else if (selected == 2) settings.frameLimit = settings.frameLimit == 120 ? 60 : 120;
         else if (selected == 3) settings.windowSize = (settings.windowSize + 1) % 4;
         else home();
@@ -330,7 +337,7 @@ void Menu::render() const {
     const int chapter = std::clamp(page == Page::Levels && selected < 15 ? selected : chosenLevel, 0, 14);
     const LevelInfo info = levelInfo(chapter);
     const wchar_t* title = page == Page::Home ? L"极限试炼" : page == Page::Modes ? L"游戏模式" :
-        page == Page::Levels ? L"选择关卡" : L"游戏设置";
+        page == Page::Levels ? L"选择关卡" : page == Page::Skins ? L"角色衣橱" : L"游戏设置";
     DrawRetroText(64, 46, L"冒险者  " + (account.nickname.empty() ? L"I WANNA" : account.nickname), 17, RGB(80, 50, 30));
     DrawRetroTextRight(896, 46, L"金币  " + std::to_wstring(account.coins), 17, RGB(133, 84, 24));
     DrawPixelStar(332, 105, 10, RGB(206, 91, 132));
@@ -344,20 +351,16 @@ void Menu::render() const {
             L"    难度 " + std::wstring(levelDifficulty(chapter), L'★');
     if (page == Page::Modes) sub = L"挑战十五关，或在无尽模式刷新距离纪录。";
     if (page == Page::Settings) sub = L"设置即时生效，窗口大小自动适配屏幕。";
+    if (page == Page::Skins) sub = L"移动光标试穿，点击或按 Enter 装备。";
     DrawRetroTextCentered(480, 141, sub, 17, RGB(106, 72, 45));
     DrawDivider(300, 660, 177);
 
-    // 按钮主体色：绿=行动 / 棕=退出返回 / 金=商店
+    // 常规木牌使用胡桃色，松绿只标识当前焦点。
     auto bodyColor = [&](int i) -> COLORREF {
-        if (page == Page::Home) {
-            if (i == 0 || i == 1 || i == 2) return RGB(60, 140, 90);
-            if (i == 4) return RGB(110, 70, 60);
-            if (i == 5) return RGB(165, 130, 55);
-            return RGB(145, 118, 80);
-        }
-        if (page == Page::Modes) return i == 2 ? RGB(110, 70, 60) : RGB(60, 140, 90);
-        if (page == Page::Settings) return i == 4 ? RGB(110, 70, 60) : RGB(145, 118, 80);
-        return RGB(60, 140, 90);
+        if (selected == i) return RGB(43, 101, 80);
+        if (page == Page::Home && i == 5) return RGB(146, 92, 33);
+        if (page == Page::Home ? i == 4 : i == itemCount() - 1) return RGB(124, 68, 57);
+        return RGB(132, 87, 55);
     };
 
     // 选关页：五列三行羊皮纸小卡片，坐标与 hit() 完全一致
@@ -386,7 +389,7 @@ void Menu::render() const {
                 solidrectangle(cx - 15, top + 12, cx + 15, top + 30);
             }
         }
-        drawMenuButton(64, 550, 186, 40, true, selected == 15, RGB(110, 70, 60), L"返回游戏模式");
+        DrawRetroButton(64, 550, 186, 40, L"返回游戏模式", selected == 15);
         if (selected < 15 && enabled(selected))
             DrawRetroText(288, 544, L"★  " + firstStarGoal(chapter), 18, RGB(119, 74, 19));
         DrawRetroText(288, 573, L"W / S 选择 · Enter 确认 · Esc 返回", 15, RGB(110, 80, 52));
@@ -398,27 +401,45 @@ void Menu::render() const {
         const bool focused = selected == i && enabled(i);
         std::wstring label = itemText(i);
         if (page == Page::Home && i == 1 && !hasSession) label += L"（暂无进度）";
-        drawMenuButton(ButtonX, ButtonY + i * ButtonStep, ButtonWidth, ButtonHeight,
-            enabled(i), focused, focused ? RGB(45, 117, 77) : bodyColor(i), label);
+        DrawRetroButton(ButtonX, ButtonY + i * ButtonStep, ButtonWidth, ButtonHeight,
+                        label, focused, enabled(i), bodyColor(i));
     }
 
-    // 关名、玩法和第十一关的提示都从当前关卡表读取。
-    const bool endless = (page == Page::Modes && selected == 1) || (page == Page::Home && selected == 1);
+    // 设置展示实际装备，衣橱单独预览光标下的颜色，不影响游戏角色。
+    const bool wardrobe = page == Page::Skins || page == Page::Settings;
+    const bool endless = (page == Page::Modes || page == Page::Home) && selected == 1;
+    int palette = settings.playerPalette;
+    if (page == Page::Skins && selected < skinCount) palette = skinIds[selected];
     drawInsetCard(492, 206, 400, 330);
-    DrawRetroTextCentered(692, 235, endless ? L"无尽模式" : info.name, 25, RGB(65, 37, 20));
-    DrawRetroTextCentered(692, 272, endless ? L"持续生成 / 距离与积分挑战" : info.tagline, 17, RGB(110, 78, 48));
-    drawInsetCard(530, 314, 324, 148);
-    fill(530, 442, 854, 462, RGB(150, 120, 80));
-    fill(644, 314, 844, 324, RGB(150, 120, 80));
-    for (int i = 0; i < 4; ++i) {
-        spike(668 + i * 26, 442, false);
-        spike(668 + i * 26, 324, true);
+    std::wstring heading = endless ? L"无尽模式" : info.name;
+    std::wstring caption = endless ? L"持续生成 / 距离与积分挑战" : info.tagline;
+    if (wardrobe) {
+        heading = L"DeepSeek 娘";
+        caption = paletteDisplayName(palette);
     }
-    drawWhaleGirl(591, 381, 2.1f, 1, settings.playerPalette, 0, 0, false, 0, 0);
-    if (chapter == 10 && settings.showHints && !endless)
+    DrawRetroTextCentered(692, 226, heading, 25, RGB(65, 37, 20));
+    DrawRetroTextCentered(692, 262, caption, 18, RGB(110, 78, 48));
+
+    // 预览与关卡复用同一张风景，角色站在像素草台上。
+    fill(522, 295, 861, 470, RGB(103, 70, 43));
+    drawLandscape(524, 297, 336, 172, endless ? 5 : info.theme);
+    fill(612, 448, 771, 468, RGB(107, 70, 51));
+    fill(612, 448, 771, 453, RGB(149, 191, 90));
+    fill(612, 454, 771, 457, RGB(76, 126, 72));
+    for (int x = 619; x < 768; x += 26) fill(x, 460, x + 12, 463, RGB(148, 94, 60));
+    drawWhaleGirl(692, 379, 2.4f, 1, palette, 0, 0, false, 0, 0);
+    if (wardrobe) {
+        std::wstring status = L"当前已装备";
+        if (page == Page::Settings) status = L"选择左侧「DeepSeek 娘皮肤」更换外观";
+        else if (!shopMessage.empty()) status = shopMessage;
+        else if (!skinUnlocked(palette)) status = L"商店解锁  ·  " + std::to_wstring(prices[palette - 6]) + L" 金币";
+        else if (palette != settings.playerPalette) status = L"试穿中  ·  Enter 装备";
+        DrawRetroTextCentered(692, 490, status, 17, skinUnlocked(palette) && shopMessage.empty() ?
+                              RGB(40, 93, 70) : RGB(151, 64, 41));
+    } else if (chapter == 10 && settings.showHints && !endless)
         DrawRetroTextCentered(692, 488, info.hint, 13, RGB(145, 60, 42));
     else
-        DrawRetroTextCentered(692, 488, L"观察机关，找准时机，再跳一次。", 16, RGB(110, 78, 48));
+        DrawRetroTextCentered(692, 488, std::wstring(L"DeepSeek 娘  ·  ") + paletteDisplayName(palette), 16, RGB(110, 78, 48));
     DrawRetroTextCentered(692, 560, L"W / S 选择 · Enter 确认 · Esc 返回 · F11 全屏", 15, RGB(100, 68, 40));
 }
 
@@ -842,43 +863,14 @@ void Menu::renderLogin() const {
         pxText(centerX - textwidth(subTip.c_str()) / 2, 338, subTip, 15, RGB(132, 108, 82), FW_NORMAL);
     }
 
-    // 第十步：底部两个带立体按压高光/阴影、悬停高亮与点击下沉效果的像素按钮。
-    const wchar_t* btnLabels[]{L"[ 开始试炼 (Enter) ]", L"[ 退出游戏 (Esc) ]"};
+    // 登录与主菜单共用木牌按钮，保留按下时轻微下沉的反馈。
+    const wchar_t* btnLabels[]{L"开始试炼 (Enter)", L"退出游戏 (Esc)"};
     const int btnXs[]{LoginStartBtnX, LoginExitBtnX};
     for (int i = 0; i < 2; ++i) {
-        const bool hovered = (loginHoverButton == i);
-        const bool focused = (loginFocusButton == i);
-        const bool highlighted = hovered || focused;
-        const bool pressed = (loginPressedButton == i);
-        const int bx = btnXs[i] + (pressed ? 2 : 0);
-        const int by = LoginBtnY + (pressed ? 3 : 0);
-        const int faceH = LoginBtnH - 4;
-
-        // 未按下时先画底部深色立体底座，按下时按钮面下沉贴合底座。
-        if (!pressed) {
-            pxBox(btnXs[i] + 2, LoginBtnY + 5, LoginBtnW, faceH, RGB(44, 34, 42));
-        }
-        const COLORREF borderCol = highlighted ? RGB(236, 174, 42) : RGB(48, 38, 44);
-        const COLORREF faceCol = i == 0
-            ? (pressed ? RGB(46, 122, 86) : (highlighted ? RGB(74, 172, 122) : RGB(56, 144, 100)))
-            : (pressed ? RGB(104, 66, 64) : (highlighted ? RGB(156, 102, 96) : RGB(128, 82, 78)));
-        const COLORREF topHi = i == 0 ? RGB(152, 236, 186) : RGB(218, 168, 160);
-        const COLORREF botLo = i == 0 ? RGB(32, 92, 64) : RGB(78, 48, 46);
-
-        pxBox(bx, by, LoginBtnW, faceH, borderCol);
-        pxBox(bx + 3, by + 3, LoginBtnW - 6, faceH - 6, faceCol);
-        // 立体倒角：按下时顶边转为内暗影，平时为明亮像素高光。
-        pxBox(bx + 3, by + 3, LoginBtnW - 6, 3, pressed ? botLo : topHi);
-        pxBox(bx + 3, by + 3, 3, faceH - 6, pressed ? botLo : topHi);
-        pxBox(bx + 3, by + faceH - 6, LoginBtnW - 6, 3, pressed ? topHi : botLo);
-        pxBox(bx + LoginBtnW - 6, by + 3, 3, faceH - 6, pressed ? topHi : botLo);
-
-        settextstyle(19, 0, L"Microsoft YaHei", 0, 0, FW_BOLD, false, false, false);
-        const int lw = textwidth(btnLabels[i]);
-        const int lx = bx + (LoginBtnW - lw) / 2;
-        const int ly = by + 13;
-        pxText(lx + 1, ly + 2, btnLabels[i], 19, RGB(34, 26, 32));
-        pxText(lx, ly, btnLabels[i], 19, highlighted ? RGB(255, 252, 224) : RGB(244, 240, 228));
+        const bool highlighted = (loginHoverButton >= 0 ? loginHoverButton : loginFocusButton) == i;
+        int offset = loginPressedButton == i ? 2 : 0;
+        DrawRetroButton(btnXs[i], LoginBtnY + offset, LoginBtnW, LoginBtnH - 3, btnLabels[i],
+                        highlighted, true, i == 0 ? RGB(43, 101, 80) : RGB(124, 68, 57));
     }
 
     const std::wstring footerHint = L"键入代号实时预览存档  ·  ←/→ 切换按钮  ·  Enter 确认 / Esc 退出  ·  F11 全屏";
