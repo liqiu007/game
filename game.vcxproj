@@ -49,6 +49,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="src\RetroUI.h" /><ClCompile Include="src\RetroUI.cpp" />
+    <ClInclude Include="src\AudioSettings.h" />
+    <ClInclude Include="src\Music.h" /><ClCompile Include="src\Music.cpp" />
     <ClInclude Include="src\Feedback.h" /><ClInclude Include="src\Sound.h" />
     <ClInclude Include="src\Account.h" /><ClCompile Include="src\PlayerSystem.cpp" /><ClInclude Include="src\World.h" /><ClInclude Include="src\Game.h" />
     <ClInclude Include="src\Controls.h" /><ClInclude Include="src\DisplayLayout.h" />

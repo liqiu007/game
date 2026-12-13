@@ -1,6 +1,7 @@
 // 主页面状态与设置：负责登录名牌、主菜单导航和选项，游戏规则仍由 World 负责。
 #pragma once
 #include "Account.h"
+#include "AudioSettings.h"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -11,7 +12,10 @@ enum class MenuAction { None, Start, Continue, Exit, Owned, Denied };
 // 登录界面提交结果：区分继续等待、登录成功、主动退出、空昵称拦截与存储目录不可写/损坏错误。
 enum class LoginResult { Pending, LoggedIn, Exit, RejectedEmpty, RejectedStorage };
 struct GameSettings {
-    // 角色配色随昵称保存，其他设置在本次运行中生效。
+    // 音频开关按本机用户保存，角色配色随昵称保存，其他设置只在本次运行生效。
+    AudioSettings audio;
+    bool audioSaveFailed = false;
+    bool musicUnavailable = false;
     bool showHints = true;
     int playerPalette = 0;
     int frameLimit = 120;

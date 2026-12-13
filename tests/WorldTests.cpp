@@ -2,6 +2,7 @@
 #include "World.h"
 #include "StarSystem.h"
 #include "Menu.h"
+#include "Music.h"
 #include "SpecialTraps.h"
 #include <cmath>
 #include <iostream>
@@ -62,6 +63,18 @@ int runSelfTests() {
             check(wav[0] == 'R' && wav[8] == 'W' && wav[34] == 16, "Invalid PCM header");
             check(wav[44] == 0 && wav[45] == 0 && wav.back() == 0 && wav[wav.size() - 2] == 0,
                 "Sound envelope must start/end at silence");
+        }
+
+        // 音乐不依赖设备即可测试。检查整曲长度、循环衔接、音量和各小节发声。
+        const auto music = synthesizeAdventureMusic();
+        constexpr int barSamples = MusicRate * 60 / 126 * 4;
+        check(music.size() == 32 * barSamples && music.front() == 0 && music.back() == 0,
+              "Music loop length or boundary mismatch");
+        for (int bar = 0; bar < 32; ++bar) {
+            int peak = 0;
+            for (int i = 0; i < barSamples; ++i)
+                peak = std::max(peak, std::abs(static_cast<int>(music[bar * barSamples + i])));
+            check(peak > 2000 && peak < 16000, "Music bar is silent or too loud");
         }
 
         // 测试一：落地位置、第一次跳跃、二段跳、拒绝第三跳和落地补充次数。
@@ -257,7 +270,7 @@ int runSelfTests() {
         check(!menu.enabled(1), "Campaign must not enable continue");
         menu.page = Page::Modes; menu.selected = 1; menu.activate(); menu.home();
         check(menu.selected == 1 && menu.activate() == MenuAction::Continue && menu.endlessMode, "Continue must restore endless mode");
-        // 测试十九：三项设置真实切换，返回页面不影响是否能继续游戏。
+        // 测试十九：各项设置真实切换，返回页面不影响是否能继续游戏。
         menu.home();
         menu.selected = 3;
         menu.activate();
@@ -279,8 +292,22 @@ int runSelfTests() {
         check(menu.settings.frameLimit == 60, "Frame limit toggle must switch to 60 FPS");
         menu.selected = 3; menu.activate();
         check(menu.settings.windowSize == 0, "Display mode must switch from default fullscreen to windowed");
-        menu.selected = 4;
+        // 键盘和鼠标都可以独立开关音乐、音效。行间空隙不能误触。
+        check(menu.itemCount() == 7 && menu.settings.audio.music && menu.settings.audio.effects, "Audio defaults");
+        menu.move(1);
         menu.activate();
+        check(!menu.settings.audio.music && menu.settings.audio.effects &&
+              menu.itemText(4).find(L"关闭") != std::wstring::npos, "Music toggle changed effects");
+        menu.click(180, 482);
+        check(menu.settings.audio.effects, "Gap between audio rows must be inert");
+        menu.click(180, 500);
+        check(!menu.settings.audio.music && !menu.settings.audio.effects, "Mouse effects toggle failed");
+        menu.click(180, 449);
+        check(menu.settings.audio.music && !menu.settings.audio.effects, "Mouse music toggle changed effects");
+        menu.move(1);
+        menu.activate();
+        check(menu.settings.audio.music && menu.settings.audio.effects, "Keyboard effects toggle failed");
+        menu.click(180, 563);
         check(menu.page == Page::Home && menu.hasSession, "Leaving settings must retain session");
         check(menu.click(100, 250) == MenuAction::None && menu.page == Page::Modes, "Mouse start must open modes");
         menu.home(); menu.selected = 4;

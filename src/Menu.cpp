@@ -20,7 +20,10 @@
 namespace game {
 namespace {
 // 统一按钮位置，命中检测和绘制共用，避免显示与点击区域错位。
-constexpr int ButtonX = 64, ButtonY = 242, ButtonWidth = 350, ButtonHeight = 46, ButtonStep = 58;
+constexpr int ButtonX = 64, ButtonWidth = 350, ButtonHeight = 46;
+// 设置页有七项，适当收紧行距，仍为衣橱、首页保留原坐标。
+int buttonTop(Page page) { return page == Page::Settings ? 216 : 242; }
+int buttonStep(Page page) { return page == Page::Settings ? 54 : 58; }
 void fill(int x, int y, int right, int bottom, COLORREF color) {
     setfillcolor(color);
     solidrectangle(x, y, right, bottom);
@@ -66,7 +69,8 @@ void drawBackdrop() {
 int Menu::itemCount() const {
     if (page == Page::Skins) return skinCount + 1;
     if (page == Page::Home) return 6;
-    if (page == Page::Settings || page == Page::Shop) return 5;
+    if (page == Page::Settings) return 7;
+    if (page == Page::Shop) return 5;
     if (page == Page::Levels) return 16;
     if (page == Page::Modes) return 3;
     return 0;
@@ -113,6 +117,8 @@ std::wstring Menu::itemText(int index) const {
             const wchar_t* sizes[]{L"960 × 640", L"1200 × 800", L"1440 × 960", L"全屏（无边框）"};
             return std::wstring(L"显示模式   ") + sizes[settings.windowSize];
         }
+        if (index == 4) return std::wstring(L"背景音乐   ") + (settings.audio.music ? L"开启" : L"关闭");
+        if (index == 5) return std::wstring(L"游戏音效   ") + (settings.audio.effects ? L"开启" : L"关闭");
         return L"返回主页面";
     }
     return L"";
@@ -142,9 +148,10 @@ int Menu::hit(int x, int y) const {
         int col = (x - 64) / 170, row = (y - 210) / 108;
         return col < 5 && row < 3 && (x - 64) % 170 < 96 && (y - 210) % 108 < 96 ? row * 5 + col : -1;
     }
-    if (x < ButtonX || x >= ButtonX + ButtonWidth || y < ButtonY) return -1;
-    const int index = (y - ButtonY) / ButtonStep;
-    return index < itemCount() && (y - ButtonY) % ButtonStep < ButtonHeight ? index : -1;
+    const int offset = y - buttonTop(page);
+    if (x < ButtonX || x >= ButtonX + ButtonWidth || offset < 0) return -1;
+    const int index = offset / buttonStep(page);
+    return index < itemCount() && offset % buttonStep(page) < ButtonHeight ? index : -1;
 }
 void Menu::hover(int x, int y) {
     if (shopModal) { int button=dialogButton(x,y); if(button>=0) confirmPurchase=button==0; return; }
@@ -250,6 +257,8 @@ MenuAction Menu::activate() {
         }
         else if (selected == 2) settings.frameLimit = settings.frameLimit == 120 ? 60 : 120;
         else if (selected == 3) settings.windowSize = (settings.windowSize + 1) % 4;
+        else if (selected == 4) settings.audio.music = !settings.audio.music;
+        else if (selected == 5) settings.audio.effects = !settings.audio.effects;
         else home();
     }
     return MenuAction::None;
@@ -401,7 +410,7 @@ void Menu::render() const {
         const bool focused = selected == i && enabled(i);
         std::wstring label = itemText(i);
         if (page == Page::Home && i == 1 && !hasSession) label += L"（暂无进度）";
-        DrawRetroButton(ButtonX, ButtonY + i * ButtonStep, ButtonWidth, ButtonHeight,
+        DrawRetroButton(ButtonX, buttonTop(page) + i * buttonStep(page), ButtonWidth, ButtonHeight,
                         label, focused, enabled(i), bodyColor(i));
     }
 
@@ -413,7 +422,11 @@ void Menu::render() const {
     drawInsetCard(492, 206, 400, 330);
     std::wstring heading = endless ? L"无尽模式" : info.name;
     std::wstring caption = endless ? L"持续生成 / 距离与积分挑战" : info.tagline;
-    if (wardrobe) {
+    const bool audioRow = page == Page::Settings && (selected == 4 || selected == 5);
+    if (audioRow) {
+        heading = selected == 4 ? L"云端启程" : L"游戏音效";
+        caption = selected == 4 ? L"8-bit 冒险主题曲  ·  126 BPM" : L"跳跃、死亡和菜单反馈";
+    } else if (wardrobe) {
         heading = L"DeepSeek 娘";
         caption = paletteDisplayName(palette);
     }
@@ -428,7 +441,14 @@ void Menu::render() const {
     fill(612, 454, 771, 457, RGB(76, 126, 72));
     for (int x = 619; x < 768; x += 26) fill(x, 460, x + 12, 463, RGB(148, 94, 60));
     drawWhaleGirl(692, 379, 2.4f, 1, palette, 0, 0, false, 0, 0);
-    if (wardrobe) {
+    if (audioRow) {
+        // 音乐和音效分别开关，设置写入失败时保留本次选择并提示玩家。
+        std::wstring tip = selected == 4 ? L"重新开启时从暂停位置继续" : L"开启时会播放一声跳跃音效";
+        bool warning = settings.audioSaveFailed || (selected == 4 && settings.musicUnavailable);
+        if (settings.audioSaveFailed) tip = L"保存失败，设置仅本次生效";
+        else if (warning) tip = L"音乐设备不可用，请重新开启试试";
+        DrawRetroTextCentered(692, 490, tip, 17, warning ? RGB(151, 64, 41) : RGB(40, 93, 70));
+    } else if (wardrobe) {
         std::wstring status = L"当前已装备";
         if (page == Page::Settings) status = L"选择左侧「DeepSeek 娘皮肤」更换外观";
         else if (!shopMessage.empty()) status = shopMessage;

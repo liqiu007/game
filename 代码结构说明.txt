@@ -206,8 +206,16 @@ src/Menu.cpp
 src/DisplayLayout.h
   - 3:2 逻辑画布在不同窗口比例下的居中换算，黑边不响应点击。
 
+src/Music.cpp / Music.h
+  - 《云端启程》乐谱，每小节 16 格。主奏、琶音、低音和鼓组合为一段可循环的 PCM 采样。
+
 src/Feedback.h / Sound.h
-  - 程序内合成音效与异步播放，不依赖外部音频文件。
+  - 短音效仍由 PlaySound 异步播放，背景音乐用 waveOut 独立循环，两者互不打断。
+  - Game.cpp 在窗口失焦时暂停背景音乐，恢复焦点后依照音乐开关继续播放。
+
+src/AudioSettings.h
+  - 背景音乐、游戏音效开关默认开启，单独保存到 %LOCALAPPDATA%\IWannaGame\audio.txt。
+  - 登录前读入，只有切换时才保存。截图与调试不写偏好，昵称档案格式不变。
 
 src/Weapons.rc
   - 内嵌封禁图片等 Windows 资源。

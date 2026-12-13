@@ -39,6 +39,22 @@ void runEconomyTests() {
     else
         testRoot = std::filesystem::temp_directory_path();
     const auto folder = testRoot / ("game-profiles-" + testId);
+    // 音频偏好保存到临时目录，验证重新启动时能还原两个独立开关。
+    const auto audioFile = folder / "audio.txt";
+    AudioSettings preferences, reopened;
+    preferences.music = false;
+    expect(preferences.save(audioFile), "Audio preference save failed");
+    reopened.load(audioFile);
+    expect(!reopened.music && reopened.effects, "Music preference not restored");
+    preferences.music = true;
+    preferences.effects = false;
+    expect(preferences.save(audioFile), "Effects preference save failed");
+    reopened.load(audioFile);
+    expect(reopened.music && !reopened.effects, "Effects preference not restored");
+    std::ofstream(audioFile) << "0";
+    reopened.load(audioFile);
+    expect(reopened.music && !reopened.effects, "Truncated audio file partially applied");
+    std::filesystem::remove(audioFile);
     Account firstPlayer, secondPlayer, restored;
     expect(!firstPlayer.login(L"   ", folder), "Blank nickname accepted");
     expect(firstPlayer.login(L"测试甲", folder), "Cannot create temporary test profile");

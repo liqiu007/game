@@ -102,6 +102,22 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     setbkmode(TRANSPARENT);
     BeginBatchDraw();
     Sound sound;
+    // 音频设置在登录前生效。截图和测试不读写偏好，也不播放任何声音。
+    auto& settings = menu.settings;
+    std::filesystem::path audioPath;
+    if (!smokeTest && !debugSession) {
+        wchar_t folder[MAX_PATH]{};
+        DWORD count = GetEnvironmentVariableW(L"LOCALAPPDATA", folder, MAX_PATH);
+        if (count > 0 && count < MAX_PATH) {
+            audioPath = std::filesystem::path(folder) / L"IWannaGame" / L"audio.txt";
+            settings.audio.load(audioPath);
+        }
+    }
+    sound.setEffects(!smokeTest && settings.audio.effects);
+    // 切出窗口时只暂停播放，不改用户的开关。登录、菜单与游戏共用同一个播放位置。
+    const auto syncMusic = [&](bool focused) {
+        settings.musicUnavailable = !sound.setMusic(!smokeTest && focused && settings.audio.music);
+    };
     if (!smokeTest && !debugSession) {
         // 像素风冒险者名牌登录循环：所有绘制均在 960×640 逻辑画布上完成并按 viewport 等比缩放，
         // 失焦时停止背景视差与角色呼吸动画，取消或 Esc 直接退出，存储不可写时红字+弹窗双重拦截。
@@ -113,6 +129,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             const float dt = static_cast<float>(std::min(std::chrono::duration<double>(frameNow - loginClock).count(), 0.1));
             loginClock = frameNow;
             const bool focused = GetForegroundWindow() == window;
+            syncMusic(focused);
             if (focused && !paused) menu.loginAnimTime += dt;
             else menu.loginPressedButton = -1;
 
@@ -400,6 +417,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         const double frameTime = std::min(std::chrono::duration<double>(now - previous).count(), 0.1);
         previous = now;
         const bool focused = GetForegroundWindow() == window;
+        syncMusic(focused);
         // 无敌状态属于本次运行，不写入存档；每帧同步给规则层，换关后也保持。
         world.invincible = invincible;
         // 死亡退款：把已投入的移速/弹跳点数退回剩余点，属性条立即回到基础 10。
@@ -436,6 +454,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         }
         if (menu.page != Page::Playing) {
             // 第五步：菜单期间冻结模拟；闯关与无尽世界分开，继续只恢复无尽快照。
+            const AudioSettings oldAudio = settings.audio;
             MenuAction action = MenuAction::None;
             if (pressed(VK_ESCAPE) || pressed('A')) menu.back();
             else {
@@ -443,6 +462,13 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                 if ((menu.page == Page::Shop && pressed(VK_RIGHT)) || (!menu.shopModal && (pressed('S') || pressed(VK_DOWN)))) menu.move(1);
                 if (clicked) action = menu.click(clickX, clickY);
                 else if (pressed(VK_RETURN) || pressed('D')) action = menu.activate();
+            }
+            // 鼠标与键盘共用这条应用路径，仅在开关变化时保存。
+            if (oldAudio.music != settings.audio.music || oldAudio.effects != settings.audio.effects) {
+                syncMusic(focused);
+                sound.setEffects(settings.audio.effects);
+                if (!oldAudio.effects && settings.audio.effects) sound.play(false);
+                if (!debugSession && !smokeTest) settings.audioSaveFailed = !settings.audio.save(audioPath);
             }
             if (action == MenuAction::Owned) sound.play(false);
             if (action == MenuAction::Denied) sound.play(true);
