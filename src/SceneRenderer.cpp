@@ -223,6 +223,67 @@ void drawAdventureScene(const World& w) {
     }
     if (!w.level.skyPlatforms.empty()) text(static_cast<int>(45 - w.cameraX()), 338, L"↑ 米饭高路", RGB(213, 234, 203));
 }
+// 每个首领只在第一次见到时读取 PNG。切线来自原图的透明间隙，不能直接三等分。
+static void drawBoss(const World& w, float camera) {
+    struct Sheet {
+        int resource, cut1, cut2;
+        const wchar_t* name;
+    };
+    static const Sheet sheets[]{
+        {102, 722, 1428, L"焦糖王爵"}, {103, 700, 1448, L"绯梦雷君"},
+        {104, 690, 1448, L"深渊墨皇"}, {105, 726, 1448, L"爆米花拳王"}
+    };
+    const int index = static_cast<int>(w.level.bossKind);
+    const Sheet& sheet = sheets[index];
+    static IMAGE images[4];
+    static bool loaded[4]{};
+    IMAGE& image = images[index];
+    if (!loaded[index]) {
+        loadimage(&image, L"PNG", MAKEINTRESOURCE(sheet.resource));
+        loaded[index] = true;
+    }
+
+    // 按首领脚底对齐，缩小时只取一个像素，保留像素画的硬边。
+    const Rect& body = w.level.bossBody;
+    const int frame = w.bossAttackTime > 0 ? 2 : (w.bossCharging() ? 1 : 0);
+    const int cuts[]{0, sheet.cut1, sheet.cut2, 2172};
+    const int width = cuts[frame + 1] - cuts[frame];
+    const int left = static_cast<int>(body.x + body.w / 2 - camera) - 48;
+    int top = static_cast<int>(body.bottom()) - 90;
+    if (w.level.bossKind == BossKind::Pudding && frame == 1) top -= 12;
+    if (image.getwidth() == 2172 && image.getheight() == 724) {
+        const DWORD* pixels = GetImageBuffer(&image);
+        DWORD* canvas = GetImageBuffer(GetWorkingImage());
+        for (int y = 0; y < 96; ++y) {
+            if (top + y < 0 || top + y >= ScreenHeight) continue;
+            const int row = (y * 724 / 96) * 2172;
+            for (int x = 0; x < 96; ++x) {
+                if (left + x < 0 || left + x >= ScreenWidth) continue;
+                const DWORD color = pixels[row + cuts[frame] + x * width / 96];
+                if ((color >> 24) >= 128) canvas[(top + y) * ScreenWidth + left + x] = color;
+            }
+        }
+    } else {
+        // 素材意外缺失时仍能看清有伤害的实体。
+        fill(left + 20, top + 18, left + 76, top + 90, RGB(180, 50, 70));
+    }
+    if (w.level.bossKind == BossKind::Cloud && frame != 0) {
+        const Rect zone = w.lightningArea();
+        const int x = static_cast<int>(zone.x - camera), bottom = static_cast<int>(zone.bottom());
+        if (frame == 1) {
+            for (int y = 112; y < bottom; y += 16) fill(x + 14, y, x + 18, y + 8, RGB(100, 219, 255));
+            fill(x, bottom - 4, x + 32, bottom, RGB(100, 219, 255));
+        } else {
+            fill(x, 112, x + 32, bottom, RGB(64, 202, 250));
+            fill(x + 9, 112, x + 23, bottom, RGB(240, 255, 255));
+        }
+    }
+    fill(330, 120, 630, 134, RGB(68, 27, 36));
+    fill(330, 120, 330 + w.bossHealth * 25, 134, RGB(233, 75, 91));
+    text(345, 140, std::wstring(sheet.name) + L"    " + std::to_wstring(w.bossHealth) + L" / 12" +
+        (w.level.bossGate ? L"" : L"（可绕过）"), RGB(255, 214, 183));
+}
+
 void drawCombatScene(const World& w) {
     // 第一步：将敌人、锯轮与子弹的世界坐标转换到屏幕，使用与碰撞相同的外框。
     const float camera = w.cameraX();
@@ -230,17 +291,19 @@ void drawCombatScene(const World& w) {
         fill(static_cast<int>(r.x - camera), static_cast<int>(r.y), static_cast<int>(r.right() - camera), static_cast<int>(r.bottom()), c);
     };
     for (const auto& enemy : w.level.enemies) if (enemy.alive) {
+        // 只跳过屏幕外的绘制，世界里的敌人仍正常行动。
+        if (enemy.body.right() < camera - 48 || enemy.body.x > camera + ScreenWidth + 48) continue;
         // AI 形象与碰撞盒分离，名字标识怪物种类；Gemini 使用独立 8 号图集并在出招时展示跃姿。
         const int avatar = std::clamp(enemy.avatar, 0, 3);
         const int palette = avatar == 3 ? 8 : 3 + avatar;
         const bool gemCast = avatar == 3 && enemy.axeFlash > 0;
         const bool gemRun = avatar == 3 && enemy.speed > 0 && !gemCast;
-        drawWhaleGirl(enemy.body.x + 13 - w.cameraX(), enemy.body.y + 14, 0.75f, enemy.direction,
+        drawWhaleGirl(enemy.body.x + 13 - camera, enemy.body.y + 14, 0.75f, enemy.direction,
             palette, w.elapsed, w.elapsed * 2.5f, gemCast, 0, 0, gemRun);
         // Gemini 攻击前 0.60 秒在头顶亮起脉冲四芒星，提示玩家准备躲避交织双星。
         if (avatar == 3 && enemy.attackTimer >= GeminiFireInterval - GeminiChargeSeconds) {
             const float charge = (enemy.attackTimer - (GeminiFireInterval - GeminiChargeSeconds)) / GeminiChargeSeconds;
-            const int sx = static_cast<int>(enemy.body.x + 13 - w.cameraX());
+            const int sx = static_cast<int>(enemy.body.x + 13 - camera);
             const int sy = static_cast<int>(enemy.body.y - 24);
             const bool pink = static_cast<int>(w.elapsed * 16.0f) % 2 == 1;
             drawFourPointStar(sx, sy, 6.0f + charge * 6.0f, 2.5f + charge * 2.0f, w.elapsed * 5.0f,
@@ -249,9 +312,10 @@ void drawCombatScene(const World& w) {
         const wchar_t* names[]{L"Claude", L"GPT", L"Grok", L"Gemini"};
         settextstyle(12, 0, L"Microsoft YaHei");
         settextcolor(avatar == 3 ? RGB(210, 185, 255) : RGB(255, 220, 170));
-        outtextxy(static_cast<int>(enemy.body.x - w.cameraX()), static_cast<int>(enemy.body.y - 18), names[avatar]);
+        outtextxy(static_cast<int>(enemy.body.x - camera), static_cast<int>(enemy.body.y - 18), names[avatar]);
     }
     for (const auto& saw : w.level.saws) {
+        if (saw.body.right() < camera - 8 || saw.body.x > camera + ScreenWidth + 8) continue;
         const int x = static_cast<int>(saw.body.x + 12 - camera), y = static_cast<int>(saw.body.y + 12);
         setfillcolor(RGB(179, 197, 207)); solidcircle(x, y, 12);
         setlinecolor(RGB(240, 246, 255));
@@ -273,16 +337,8 @@ void drawCombatScene(const World& w) {
     }
     // 第三步：BOSS 显示身体与独立血条，生命归零后开放终点。
     // 进入竞技场后才显示血条，避免遮住前半段高路的落刺预警。
-    if (w.level.boss && w.bossHealth > 0 && w.player.body.x > w.level.bossBody.x - 385.0f) {
-        box(w.level.bossBody, RGB(180, 50, 70));
-        box({w.level.bossBody.x + 8, w.level.bossBody.y + 16, 12, 10}, RGB(255, 215, 100));
-        box({w.level.bossBody.x + 35, w.level.bossBody.y + 16, 12, 10}, RGB(255, 215, 100));
-        fill(330, 120, 630, 134, RGB(68, 27, 36));
-        fill(330, 120, 330 + w.bossHealth * 25, 134, RGB(233, 75, 91));
-        // 可选 BOSS 关在血条上直接说明不用击败，避免玩家误以为必须打完。
-        text(345, 140, L"BOSS  " + std::to_wstring(w.bossHealth) + L" / 12   J 射击" +
-            (w.level.bossGate ? L"" : L"（可绕过）"), RGB(255, 214, 183));
-    }
+    if (w.level.boss && w.bossHealth > 0 && (w.player.body.x > w.level.goal.x + 40 - 385 || w.bossAttackTime > 0))
+        drawBoss(w, camera);
     // 炮口在发射前亮起，拳头只在踩踏后短暂伸出，平时仅显示地板接缝。
     for (const auto& cannon : w.level.cannons) {
         box(cannon.body, RGB(75, 90, 110));
@@ -309,22 +365,25 @@ void drawCombatScene(const World& w) {
     getlinestyle(&oldStyle);
     const COLORREF oldColor = getlinecolor();
     for (const auto& shot : w.projectiles)
-        if (shot.kind == ShotKind::Star && shot.volley) drawStarTrail(shot, w.cameraX());
+        if (shot.kind == ShotKind::Star && shot.volley) drawStarTrail(shot, camera);
     setlinestyle(&oldStyle);
     setlinecolor(oldColor);
     for (const auto& shot : w.projectiles) {
-        if (shot.kind == ShotKind::Ban) putimage(static_cast<int>(shot.body.x - w.cameraX()), static_cast<int>(shot.body.y), &banImage);
+        if (shot.kind == ShotKind::Ban) putimage(static_cast<int>(shot.body.x - camera), static_cast<int>(shot.body.y), &banImage);
         else if (shot.kind == ShotKind::Text) {
             // 字符串弹幕按弹丸自带的文字绘制，内容与碰撞盒宽度一起由发射方决定。
             settextstyle(36, 0, L"Microsoft YaHei"); settextcolor(RGB(255,220,110));
-            outtextxy(static_cast<int>(shot.body.x - w.cameraX()), static_cast<int>(shot.body.y), shot.text.c_str());
+            outtextxy(static_cast<int>(shot.body.x - camera), static_cast<int>(shot.body.y), shot.text.c_str());
         } else if (shot.kind == ShotKind::Star) {
             // Gemini 金/粉双色旋转四芒星弹幕，尺寸略大于碰撞中心以突出视觉轮廓。
-            const int sx = static_cast<int>(shot.body.x + shot.body.w * 0.5f - w.cameraX());
+            const int sx = static_cast<int>(shot.body.x + shot.body.w * 0.5f - camera);
             const int sy = static_cast<int>(shot.body.y + shot.body.h * 0.5f);
             const COLORREF outer = shot.accent == 1 ? RGB(255, 118, 198) : RGB(255, 224, 96);
             const COLORREF inner = shot.accent == 1 ? RGB(255, 232, 248) : RGB(255, 252, 220);
             drawFourPointStar(sx, sy, 10.5f, 3.8f, w.elapsed * 6.0f + shot.accent * 0.785f, outer, inner);
+        } else if (shot.hostile && shot.body.w == 30 && w.level.bossKind == BossKind::Pudding) {
+            box(shot.body, RGB(207, 105, 36));
+            box({shot.body.x + 3, shot.body.y, 24, 5}, RGB(255, 205, 95));
         } else box(shot.body, shot.hostile ? RGB(255,98,99) : RGB(255,231,102));
     }
 }

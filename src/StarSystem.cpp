@@ -1,6 +1,6 @@
-// 模块说明：星级与通关结算。星级只看“是否通关 + 三个独立条件”，不因重生或重玩回退。
+// 模块说明：星级与通关结算。星级只看“是否通关 + 三个独立条件”，不因重生或重玩回退，并且多次重玩星级取最高。
 // drawLevelStars() 供选关卡片复用；drawVictoryScreen() 负责结算页与“下一关”按钮。
-// 独立星级模块：前三关检查时间，后两关检查战斗；白饭与金币各占一星。
+// 独立星级模块：第一星按关卡判断；白饭与金币各占一星。
 #include "StarSystem.h"
 #include "World.h"
 #pragma warning(push)
@@ -12,18 +12,84 @@
 #include <string>
 
 namespace game {
+// 每行是本关的秒数和金币目标，非计时关只使用金币目标。
 StarRules starRules(int chapter) {
-    // 试玩暂定值集中在这里；后两关的时间仅作参考，不参与战斗星判定。
-    constexpr StarRules rules[]{{90, 12}, {120, 14}, {150, 16}, {180, 18}, {240, 20}};
-    return rules[std::clamp(chapter, 0, 14) % 5];
+   // 定义十五组星级评价规则
+    constexpr StarRules rules[]{
+        // 第一阶段：新手适应
+        { 90, 12},   // 第1关
+        {120, 14},   // 第2关
+        {135, 18},   // 第3关
+        {150, 18},   // 第4关：躲激光
+        {180, 20},   // 第5关：BOSS星
+
+        // 第二阶段：进阶挑战
+        {150, 20},   // 第6关
+        {150, 22},   // 第7关
+        {165, 24},   // 第8关
+        {180, 27},   // 第9关：躲齿轮
+        {210, 24},   // 第10关：BOSS星
+
+        // 第三阶段：极限试炼
+        {165, 26},   // 第11关
+        {210, 24},   // 第12关：地图最长，断桥较多
+        {180, 28},   // 第13关
+        {210, 30},   // 第14关：三命速通
+        {240, 28}    // 第15关：最终BOSS星
+    };
+    if (chapter < 0) {
+        chapter = 0;
+    }
+
+    if (chapter > 14) {
+        chapter = 14;
+    }
+    // 获取对应的评价规则
+    StarRules result = rules[chapter];
+
+    // 返回结果
+    return result;
 }
+
+// 这里按实际关号写规则，和选关卡片上的数字一致。第 1、6、7、8 关沿用限时。
+static bool earnedFirstStar(const World& w, int limit) {
+    switch (w.chapter + 1) {
+    case 2:  return !w.challenge.fellIntoPit;
+    case 3:  return w.scoring.defeatedEnemyCount() >= 3;
+    case 4:  return !w.challenge.killedByLaser;
+    case 5: case 10: case 15: return w.scoring.hasDefeatedBoss();
+    case 9:  return !w.challenge.killedBySaw;
+    case 11: return !w.challenge.killedByClaude;
+    case 12: return w.challenge.blastedClaude;
+    case 13: return !w.challenge.hitByGpt;
+    case 14: return w.deaths < 3 && w.elapsed <= limit;
+    default: return w.elapsed <= limit;
+    }
+}
+
+// 选关与结算使用同一份目标文字，秒数从上方表格读取。
+std::wstring firstStarGoal(int chapter) {
+    const std::wstring timed = std::to_wstring(starRules(chapter).timeLimit) + L" 秒内通关";
+    switch (chapter + 1) {
+    case 2:  return L"全程不坠入深渊";
+    case 3:  return L"击败至少 3 名不同的敌人";
+    case 4:  return L"不被激光击杀";
+    case 5: case 10: case 15: return L"击败本关 BOSS";
+    case 9:  return L"不被齿轮击杀";
+    case 11: return L"不被 Claude 击杀";
+    case 12: return L"用手榴弹直接炸死一名 Claude";
+    case 13: return L"全程不被 GPT 文字击中（抵挡也算命中）";
+    case 14: return L"三命速通：" + timed + L"，最多死亡 2 次";
+    default: return timed;
+    }
+}
+
 StarResult evaluateStars(const World& world) {
     // 只在闯关成功后授星，无尽、死亡和未通关状态都不提前结算。
     StarResult result;
     if (!world.won || world.dead || world.endless) return result;
     const auto rules = starRules(world.chapter);
-    result.achieved[0] = world.chapter % 5 < 3 ? world.elapsed <= rules.timeLimit :
-        (world.chapter % 5 == 3 ? world.scoring.hasDefeatedEnemy() : world.scoring.hasDefeatedBoss());
+    result.achieved[0] = earnedFirstStar(world, rules.timeLimit);
     result.achieved[1] = std::any_of(world.level.feathers.begin(), world.level.feathers.end(),
         [](const auto& rice) { return rice.collected; });
     result.achieved[2] = world.scoring.coinsCollected() >= rules.coinTarget;
@@ -95,8 +161,7 @@ void drawVictoryScreen(const World& world, float age) {
     centered(261, L"用时 " + std::to_wstring(static_cast<int>(std::ceil(world.elapsed))) + L" 秒    死亡 " +
         std::to_wstring(world.deaths) + L" 次", 20, RGB(171, 190, 211));
     // 第二步：逐项显示获星原因，独立达成任意一项都加一星，无需按顺序领取。
-    const std::wstring first = world.chapter % 5 < 3 ? L"限时通关：不超过 " + std::to_wstring(rules.timeLimit) + L" 秒" :
-        (world.chapter % 5 == 3 ? L"战斗目标：击败至少一名巡逻敌人" : L"战斗目标：击败最终 BOSS");
+    const std::wstring first = firstStarGoal(world.chapter);
     const std::wstring objectives[]{first, L"探索目标：吃到本关白饭", L"金币目标：" +
         std::to_wstring(world.scoring.coinsCollected()) + L" / " + std::to_wstring(rules.coinTarget) + L" 枚"};
     for (int i = 0; i < 3; ++i)

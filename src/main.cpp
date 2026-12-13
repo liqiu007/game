@@ -29,6 +29,8 @@ int main(int argc, char* argv[]) {
         if (option == "--bridge-smoke-test") preview = game::Preview::Bridge;
         if (option == "--enemies-smoke-test") preview = game::Preview::Enemies;
         if (option == "--lasers-smoke-test") preview = game::Preview::Lasers;
+        if (option == "--cloud-smoke-test") preview = game::Preview::Cloud;
+        if (option == "--popcorn-smoke-test") preview = game::Preview::Popcorn;
         if (option == "--boss-smoke-test") preview = game::Preview::Boss;
         if (option == "--final-smoke-test") preview = game::Preview::Final;
         if (option == "--highland-smoke-test") preview = game::Preview::Highland;

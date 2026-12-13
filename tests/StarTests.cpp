@@ -9,14 +9,27 @@ void requireStar(bool value, const char* message) { if (!value) throw std::runti
 }
 void runStarTests() {
     // 第一组：每关枚举八种条件组合，确认不是必须先取得前一星才能取得后一星。
-    for (int chapter = 0; chapter < 5; ++chapter) {
+    for (int chapter = 0; chapter < 15; ++chapter) {
         const auto rules = starRules(chapter);
         for (int mask = 0; mask < 8; ++mask) {
             World w; w.load(chapter); w.won = true;
             requireStar(rules.coinTarget <= static_cast<int>(w.level.coins.size()), "Star coin quota exceeds available coins");
             w.elapsed = (mask & 1) ? static_cast<float>(rules.timeLimit) : rules.timeLimit + 0.1f;
-            if (chapter == 3 && (mask & 1)) w.scoring.defeatEnemy(0);
-            if (chapter == 4 && (mask & 1)) w.scoring.defeatBoss();
+            const bool pass = (mask & 1) != 0;
+            w.challenge.fellIntoPit = !pass;
+            w.challenge.killedByLaser = !pass;
+            w.challenge.killedBySaw = !pass;
+            w.challenge.killedByClaude = !pass;
+            w.challenge.blastedClaude = pass;
+            w.challenge.hitByGpt = !pass;
+            if (chapter == 2) {
+                w.scoring.defeatEnemy(0); w.scoring.defeatEnemy(1);
+                w.scoring.defeatEnemy(pass ? 2 : 0);
+            }
+            if ((chapter + 1) % 5 == 0 && pass) w.scoring.defeatBoss();
+            if (chapter == 13) w.deaths = 2;
+            // 非计时任务即使超时也能拿星。
+            if (chapter != 0 && (chapter < 5 || chapter > 7) && chapter != 13) w.elapsed = 999;
             w.level.feathers.front().collected = (mask & 2) != 0;
             const int coins = rules.coinTarget - ((mask & 4) ? 0 : 1);
             for (int i = 0; i < coins; ++i) w.scoring.collectCoin(i);
@@ -27,16 +40,38 @@ void runStarTests() {
             w.won = true; w.endless = true; requireStar(evaluateStars(w).count == 0, "Endless mode cannot settle stars");
         }
     }
-    // 第二组：第四关必须存在可击败的敌人；击杀、收集和累计时间跨重生保留，重开清除。
-    World w; w.load(3);
-    requireStar(!w.level.enemies.empty(), "Laser chapter needs a combat star target");
+    // 第二组：第三关必须存在可击败的敌人；击杀、收集和累计时间跨重生保留，重开清除。
+    World w; w.load(2);
+    requireStar(!w.level.enemies.empty(), "Missing Grok");
     w.scoring.defeatEnemy(0); w.scoring.collectCoin(0); w.level.feathers.front().collected = true; w.elapsed = 23;
     w.die(L"星级重生测试"); w.respawn();
-    requireStar(w.scoring.hasDefeatedEnemy() && w.scoring.coinsCollected() == 1 &&
+    requireStar(w.scoring.defeatedEnemyCount() == 1 && w.scoring.coinsCollected() == 1 &&
         w.level.feathers.front().collected && w.elapsed == 23, "Respawn lost challenge objective progress");
     w.restart();
-    requireStar(!w.scoring.hasDefeatedEnemy() && w.scoring.coinsCollected() == 0 &&
+    requireStar(w.scoring.defeatedEnemyCount() == 0 && w.scoring.coinsCollected() == 0 &&
         !w.level.feathers.front().collected && w.elapsed == 0, "Restart retained old objectives");
+    // 通过实际碰撞验证任务记录，重生不能洗掉失败，重开才算新的一局。
+    w.load(1); w.player.body.y = 750; w.update({}, FixedStep);
+    requireStar(w.respawn() && w.challenge.fellIntoPit, "Pit failure lost on respawn");
+    w.restart(); requireStar(!w.challenge.fellIntoPit, "Pit failure retained on restart");
+    w.load(11);
+    const Rect target = w.level.enemies.front().body;
+    w.detonateGrenade(target.x, target.y);
+    requireStar(w.challenge.blastedClaude, "Direct grenade kill missing");
+    w.load(12); w.player.stunShields = 1;
+    w.projectiles.push_back({w.player.body, 0, 0, 1, true, ShotKind::Text});
+    w.update({}, FixedStep);
+    requireStar(w.challenge.hitByGpt && w.player.stun == 0 && !w.challenge.blastedClaude, "Shielded hit or chapter reset");
+    w.load(13); w.won = true; w.deaths = 3;
+    requireStar(!evaluateStars(w).achieved[0], "Fourth life counted as speedrun");
+    w.load(14); w.dieFromClaude();
+    requireStar(w.banPending && !w.respawn(), "Unsaved ban bypassed");
+    w.banPending = false;
+    requireStar(w.respawn() && w.chapter == 10 && !w.challenge.killedByClaude, "Wrong chapter after ban");
+    w.checkpointActive = true; w.dieFromClaude(); w.banPending = false;
+    requireStar(w.respawn() && !w.checkpointActive && w.challenge.killedByClaude, "Chapter eleven ban lost");
+    w.load(0, true); w.dieFromClaude();
+    requireStar(w.dead && !w.banPending && w.respawn() && w.endless, "Endless ban affected campaign");
     // 第三组：通过实际终点触发结算，随后规则更新不得改变分数、用时与星级。
     w.load(0); w.elapsed = 30; w.player.body = w.level.goal; w.update({}, FixedStep);
     requireStar(w.won && evaluateStars(w).count == 1, "Goal did not award timed completion star");

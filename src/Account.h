@@ -65,7 +65,8 @@ public:
     bool buyGrenade();
     // 投掷时消耗一枚；保存失败会完整回滚，避免“用了却还在”的漏洞。
     bool useGrenade();
-    bool resetCampaign();
+    // 只回退解锁上限，历史最佳纪录、成长与背包继续保留。
+    bool returnToChapterEleven();
     bool complete(int chapter, int stars, int score);
 };
 inline Account account;

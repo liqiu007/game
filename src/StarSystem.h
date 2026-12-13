@@ -1,6 +1,7 @@
 // 星级结算接口：集中配置每关目标，计算独立星级条件，绘制通关页面。
 #pragma once
 #include <array>
+#include <string>
 
 namespace game {
 class World;
@@ -11,6 +12,7 @@ struct StarResult {
 };
 enum class VictoryAction { None, Next, Restart, Home };
 StarRules starRules(int chapter);
+std::wstring firstStarGoal(int chapter);
 StarResult evaluateStars(const World& world);
 void drawVictoryScreen(const World& world, float age = 3);
 VictoryAction victoryScreenClick(int x, int y);

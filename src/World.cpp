@@ -138,6 +138,8 @@ void World::detonateGrenade(float x, float y) {
     for (std::size_t i = 0; i < level.enemies.size(); ++i) {
         auto& enemy = level.enemies[i];
         if (!enemy.alive || !hitRect(x, y, GrenadeRadius, enemy.body)) continue;
+        // 只有爆炸直接击杀才算；炸断脚下平台不算。
+        if (enemy.avatar == 0) challenge.blastedClaude = true;
         enemy.alive = false;
         scoring.defeatEnemy(i);
     }
@@ -210,6 +212,17 @@ float World::cameraX() const {
 bool World::respawn() {
     // 扣费与复位作为一次操作：连点、活着时调用或体力耗尽都不会多扣分。
     if (!canRespawn()) return false;
+    if (returnToEleven) {
+        // 从后面关卡回来是新挑战；在第十一关被击杀则保留本局失败记录。
+        if (chapter != 10) load(10);
+        else {
+            checkpointActive = false;
+            checkpointIndex = 0;
+            returnToEleven = false;
+            resetPlayer();
+        }
+        return true;
+    }
     if (!endless) { --stamina; scoring.spendRespawn(); }
     else { for (auto& coin : level.coins) coin.collected = false; scoring.resetCoins(); }
     resetPlayer();
@@ -219,6 +232,10 @@ void World::resetPlayer() {
     // 重生恢复战斗机关，积分记录仍保留，避免靠反复重生刷分。
     for (auto& cannon : level.cannons) cannon.timer = 0;
     for (auto& fist : level.fists) fist.timer = 0;
+    bossInterval = 2.0f;
+    bossAttackTime = 0;
+    lightningX = 0;
+    if (level.bossKind == BossKind::Popcorn) level.bossBody.x = level.goal.x + 40;
     projectiles.clear(); bossHealth = 12; bossTimer = 0; shootCooldown = 0; facing = 1;
     // 重生/重开时清掉空中的手榴弹与爆炸光圈，避免上一局的弹体跨局面生效。
     grenadeActive = false;
@@ -255,6 +272,16 @@ bool World::tryUsePotion(Account& wallet) {
     return true;
 }
 
+// 接触 Claude 与封禁图片共用结算，踩头、无敌和无尽模式不触发闯关回退。
+void World::dieFromClaude() {
+    if (dead || won || invincible) return;
+    die(endless ? L"你被 Claude 击中了，闯关进度不受影响" : L"Claude 封禁：退回第 11 关，历史纪录保留");
+    if (endless) return;
+    challenge.killedByClaude = true;
+    returnToEleven = true;
+    banPending = true;
+}
+
 void World::die(const wchar_t* reason, bool force) {
     // 已死亡或已通关不重复处理；测试无敌只屏蔽非强制死亡。
     if (dead || won || (invincible && !force)) return;
@@ -270,7 +297,7 @@ void World::die(const wchar_t* reason, bool force) {
 }
 void World::restart() {
     // 根据当前模式重新构建关卡，无尽模式也会清除已生成的旧路段。
-    load(chapter, endless);
+    load(returnToEleven ? 10 : chapter, endless, level.bossKind == BossKind::Popcorn);
 }
 void World::update(const Input& requestedInput, float dt) {
     // 第一步：结算后冻结世界；正常更新时保存上一步状态用于判断新得分。
@@ -351,6 +378,7 @@ void World::update(const Input& requestedInput, float dt) {
     // 第八步：越出底部也算死亡；无敌时原地拉回最近存档点，不扣体力也不计死亡。
     if (player.body.y > ScreenHeight + 80) {
         if (invincible) { resetPlayer(); return; }
+        challenge.fellIntoPit = true;
         die(L"你坠入了深渊");
         return;
     }

@@ -277,7 +277,9 @@ void Menu::render() const {
             }
         }
         text(64,550,L"返回游戏模式",20,selected == 15 ? RGB(95,213,255) : RGB(153,178,202));
-        text(300,560,L"W / S 选择 · Enter 确认 · Esc 返回",16,RGB(153,178,202));
+        if (selected < 15 && enabled(selected))
+            text(300, 548, L"★  " + firstStarGoal(chapter), 18, RGB(255, 220, 117));
+        text(300,580,L"W / S 选择 · Enter 确认 · Esc 返回",16,RGB(153,178,202));
         return;
     }
     // 绘制步骤二：按钮根据键盘选中或鼠标悬停显示高亮，无进度时继续按钮置灰。
@@ -307,7 +309,8 @@ void Menu::render() const {
     fill(650, 304, 850, 314, RGB(52, 71, 94));
     for (int i = 0; i < 4; ++i) { spike(674 + i * 26, 432, false); spike(674 + i * 26, 314, true); }
     drawWhaleGirl(595, 385, 2.1f, 1, settings.playerPalette, 0, 0, false, 0, 0);
-    text(520, 470, info.hint, 16, RGB(255, 157, 170));
+    if (chapter == 10 && settings.showHints && !(page == Page::Modes && selected == 1))
+        text(520, 470, L"被 Claude 击杀将退回第 11 关。", 16, RGB(255, 157, 170));
     text(520, 508, L"观察机关，找准时机，再跳一次。", 16, RGB(153, 178, 202));
     // 绘制步骤四：给出导航规则和继续游戏的实际存续范围。
     text(64, 591, L"W / S 选择 · D / Enter 确认 · A / Esc 返回", 16, RGB(153, 178, 202));

@@ -14,6 +14,47 @@ bool laserActive(const Laser& laser, float elapsed) {
     // 周期前半段亮起为危险状态，其余时间提供安全通过的窗口。
     return std::fmod(elapsed + laser.offset, laser.period) < laser.activeSeconds;
 }
+// 首领共用同一套节奏：待机 → 预警 0.6 秒 → 攻击。半血后从下一轮开始加速。
+static void updateBoss(World& w, float dt) {
+    Rect& boss = w.level.bossBody;
+    if (!w.level.boss || w.bossHealth <= 0) return;
+    const float homeX = w.level.goal.x + 40;
+    if (w.player.body.x <= homeX - 385 && w.bossAttackTime <= 0) return;
+
+    const BossKind kind = w.level.bossKind;
+    w.bossAttackTime = std::max(0.0f, w.bossAttackTime - dt);
+    const bool wasCharging = w.bossCharging();
+    w.bossTimer += dt;
+    if (!wasCharging && w.bossCharging()) w.lightningX = w.player.body.x + w.player.body.w / 2;
+
+    if (w.bossTimer >= w.bossInterval) {
+        w.bossTimer = 0;
+        w.bossInterval = w.bossHealth > 6 ? 2.0f : 1.3f;
+        w.bossAttackTime = 0.24f;
+        if (kind == BossKind::Pudding) {
+            // 焦糖王爵落地，糖浆波沿跑道向左推进，跳起即可躲过。
+            w.projectiles.push_back({{boss.x, boss.bottom() - 18, 30, 18}, -160, 0, 3, true});
+        } else if (kind == BossKind::Kraken) {
+            // 墨皇保留原终关的三发扇形弹幕。
+            const float dx = w.player.body.x - boss.x, dy = w.player.body.y - (boss.y + 32);
+            const float length = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
+            for (float spread : {-45.0f, 0.0f, 45.0f})
+                w.projectiles.push_back({{boss.x, boss.y + 32, 10, 10}, dx / length * 160, dy / length * 160 + spread, 4, true});
+        } else if (kind == BossKind::Popcorn) {
+            w.bossAttackTime = 0.8f;
+        }
+    }
+    // 拳王前半程冲刺，后半程退回原位，碰撞框与贴图一起移动。
+    if (kind == BossKind::Popcorn) {
+        const float progress = 1 - std::abs(w.bossAttackTime - 0.4f) / 0.4f;
+        boss.x = homeX - 155 * progress;
+    }
+    if (overlaps(w.player.body, boss)) w.hurt(L"你撞上了 BOSS");
+    // 只打预警过的那一列，预警阶段本身没有伤害。
+    if (kind == BossKind::Cloud && w.bossAttackTime > 0 && overlaps(w.player.body, w.lightningArea()))
+        w.hurt(L"你被绯梦雷君的落雷击中了");
+}
+
 bool updateCombat(World& w, const Input& input, const Player& before, float dt) {
     // 第一步：踩过的断桥持续倒计时，离开桥面也不会取消坍塌。
     for (auto& f : w.level.fragile) {
@@ -25,10 +66,16 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
     // 第二步：更新锯轮的位置，检查开启中的激光和锯轮是否击中角色。
     for (auto& saw : w.level.saws) {
         saw.body.x = saw.originX + std::sin(w.elapsed * saw.rate) * saw.range;
-        if (overlaps(w.player.body, saw.body)) { w.hurt(L"你碰到了移动锯轮"); if (w.dead) return false; }
+        if (overlaps(w.player.body, saw.body)) {
+            w.hurt(L"你碰到了移动锯轮");
+            if (w.dead) { w.challenge.killedBySaw = true; return false; }
+        }
     }
     for (const auto& laser : w.level.lasers)
-        if (laserActive(laser, w.elapsed) && overlaps(w.player.body, laser.body)) { w.hurt(L"你被激光击中了"); if (w.dead) return false; }
+        if (laserActive(laser, w.elapsed) && overlaps(w.player.body, laser.body)) {
+            w.hurt(L"你被激光击中了");
+            if (w.dead) { w.challenge.killedByLaser = true; return false; }
+        }
     // 第三步：敌人在各自平台来回巡逻；从上往下踩中会消灭敌人并让角色弹起。
     for (auto& enemy : w.level.enemies) {
         if (!enemy.alive) continue;
@@ -42,7 +89,8 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 w.scoring.defeatEnemy(static_cast<std::size_t>(&enemy - w.level.enemies.data()));
             // GPT 只有远程弹幕攻击，贴身接触不会造成伤害；Claude 与 Gemini 保留接触伤害。
             } else if (enemy.avatar == 0 || enemy.avatar == 3) {
-                w.hurt(enemy.avatar == 3 ? L"你撞上了 Gemini" : L"你撞上了巡逻敌人");
+                if (enemy.avatar == 0) w.dieFromClaude();
+                else w.hurt(L"你撞上了 Gemini");
                 if (w.dead) return false;
             }
         }
@@ -111,20 +159,10 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             600.0f * w.facing, 0, 2, false});
         w.shootCooldown = 0.22f;
     }
-    // 第五步：BOSS 只在靠近终点的竞技场开火，血量过半后加快弹幕频率。
-    // 2026-11-04 起整体放慢：满血每 2 秒一轮、残血每 1.3 秒一轮，弹速由每秒 230 像素降到 160 像素。
+    // 第五步：进入竞技场后才开始首领计时。
     const Rect& boss = w.level.bossBody;
-    if (w.level.boss && w.bossHealth > 0 && w.player.body.x > boss.x - 385.0f) {
-        w.bossTimer += dt;
-        if (overlaps(w.player.body, boss)) { w.hurt(L"你撞上了 BOSS"); if (w.dead) return false; }
-        if (w.bossTimer >= (w.bossHealth > 6 ? 2.0f : 1.3f)) {
-            w.bossTimer = 0;
-            const float dx = w.player.body.x - boss.x, dy = w.player.body.y - (boss.y + 32);
-            const float length = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
-            for (float spread : {-45.0f, 0.0f, 45.0f})
-                w.projectiles.push_back({{boss.x, boss.y + 32, 10, 10}, dx / length * 160, dy / length * 160 + spread, 4, true});
-        }
-    }
+    updateBoss(w, dt);
+    if (w.dead) return false;
     // 炮台在附近按模拟时间射击，子弹只沿 X 轴飞行；暂停时计时冻结。
     for (auto& cannon : w.level.cannons) {
         if (std::abs(w.player.body.x - cannon.body.x) > 850) continue;
@@ -180,12 +218,15 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
         if (shot.hostile && overlaps(shot.body, w.player.body)) { shot.life = 0;
             // 测试无敌会直接吃掉封禁弹幕，不进入封禁结算。
             if (shot.kind == ShotKind::Ban) {
-                if (!w.invincible) { w.banPending = true; w.die(L"你被 Claude 封禁了"); return false; }
+                w.dieFromClaude();
+                if (w.dead) return false;
                 continue;
             }
             // 只有 GPT 的字符串弹幕会眩晕：命中不扣血，只封锁操作 2 秒；其余敌弹照常造成伤害。
             // 已经被眩晕时不再延长，避免每秒一发的弹幕把角色永久锁死。
             if (shot.kind == ShotKind::Text) {
+                // 第十三关考查躲避，抗晕药水拦住眩晕仍然算命中。
+                w.challenge.hitByGpt = true;
                 if (w.player.stunShields > 0) --w.player.stunShields;
                 else if (w.player.stun <= 0.0f) w.player.stun = World::GptStunSeconds;
             } else if (shot.kind == ShotKind::Star) {

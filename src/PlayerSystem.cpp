@@ -340,10 +340,14 @@ bool Account::useGrenade() {
     return false;
 }
 
-bool Account::resetCampaign() {
-    // 仅清除闯关解锁和纪录，金币与外观保留；写入失败不吞掉重试请求。
-    unlocked = 1; bestStars.fill(0); bestScores.fill(0);
-    return save(coins, owned);
+bool Account::returnToChapterEleven() {
+    // 不给低进度账号越级解锁；写入失败也不能把内存误当成已保存。
+    if (unlocked <= 11) return true;
+    const int oldUnlocked = unlocked;
+    unlocked = 11;
+    if (save(coins, owned)) return true;
+    unlocked = oldUnlocked;
+    return false;
 }
 
 bool Account::complete(int chapter, int stars, int score) {

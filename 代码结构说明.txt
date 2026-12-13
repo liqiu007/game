@@ -131,7 +131,7 @@ src/LevelDesign.cpp
       fragileBase：断桥位掩码（第 i 位为 1 表示第 i 块平台会坍塌）。
       groundTrigger：落刺是否允许在平台正上方触发（只有“头顶威胁”类关卡打开）。
       难度档：levelDifficulty(chapter) 返回 1–5（选关页关名后显示星级）；第 12 关起
-        在招牌机关之外追加额外光柱，第 15 关再补一排倒挂尖刺；怪物数量按 6→12 只递增。
+        在招牌机关之外追加额外光柱，第 15 关再补一排倒挂尖刺；前两关无怪，第 3 关起怪物数量按 6→12 只递增。
 
   - 机关摆放助手（匿名命名空间内，参数统一是“平台序号 + 相对平台左端的偏移”）：
       addSpikePair / addCeilingGroup / addFallingSpike / addLaser / addSaw /
@@ -150,7 +150,7 @@ src/LevelDesign.cpp
 src/main.cpp / src/Game.cpp 里的 Preview：
   --bridge-smoke-test（第 2 关中段）、--start-smoke-test（第 2 关开局起伏）、
   --goal-smoke-test（第 2 关终点门）、--enemies-smoke-test（第 3 关）、
-  --boss-smoke-test（第 15 关 BOSS）、--final-smoke-test（终焉关）等，
+  --boss-smoke-test（第 5 关）、--cloud-smoke-test（第 10 关）、--popcorn-smoke-test（隐藏）、--final-smoke-test（第 15 关）等，
   用于给某类关卡截图核对。
 
 
@@ -158,11 +158,11 @@ src/main.cpp / src/Game.cpp 里的 Preview：
 --------------
 src/Combat.cpp
   - updateCombat()：坍塌平台、锯轮、激光、巡逻敌人、BOSS 弹幕、炮台、隐藏拳头。
-  - 敌人分四种形象：avatar 0=Claude（远程封禁图片，命中即死并清档）、
+  - avatar 0=Claude，从第 11 关出现。闯关被击杀后 Account::returnToChapterEleven 将解锁上限退回第 11 关，保留成绩和物品。
     1=GPT（每秒一发字符串弹幕，只眩晕 2 秒）、2=Grok（近战接触与斧击）、
-    3=Gemini（第 4 关起登场，每 2.2 秒蓄力 0.45 秒后发射上下 ±18° 夹角的金/粉四芒星，命中正常致死不清档）。
+    3=Gemini（第 10 关起替代 Grok，发射可击碎的正弦双星）。
   - 玩家射击：J 键每 0.22 秒一发，朝向跟随最后一次水平移动。
-  - BOSS：12 点血，满血每 2 秒、残血每 1.3 秒放一轮三连弹。
+  - updateBoss 按 BossKind 处理贴地波、锁定落雷、扇形三连弹和隐藏冲刺。SceneRenderer 从内嵌图集取帧。
 
 src/AdventureMechanics.cpp
   - 星羽支线的机关：移动平台、弹簧、落刺、星羽收集与手感容错。
@@ -225,7 +225,7 @@ src/Game.h 里的 GameSettings：操作提示、角色配色、帧率上限、�
 八、星级、积分与结算
 --------------------
 src/StarSystem.cpp/.h
-  - starRules()：每关的时间目标与金币目标。
+  - starRules 保存十五组秒数与金币数，earnedFirstStar 读取 World 的 challenge 和计分记录，firstStarGoal 提供目标文字。
   - evaluateStars()：一星看时间/战斗，二星看白饭收集，三星看金币目标。
   - drawVictoryScreen()：通关结算页（星级动画、得分、目标、按钮）。
   - drawLevelStars()：选关卡片上的三颗小星（显示历史最高星）。

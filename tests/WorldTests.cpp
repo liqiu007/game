@@ -286,7 +286,8 @@ int runSelfTests() {
         const auto ceiling = special.level.overheadTraps[0];
         special.player.body = {ceiling.body.x + 6, ceiling.body.y + 20, 24, 28};
         check(hitOverheadTrap(ceiling, special) && special.dead, "Ceiling spike must kill on contact");
-        special.restart();
+        // 在含夹击的机关样例中复活；重开会载入只有地刺的正式教学关。
+        check(special.respawn(), "Trap fixture did not respawn");
         // 普通倒刺现受平台名额限制，按类型寻找夹击，不依赖前面有三枚倒刺。
         const auto upper = std::find_if(special.level.overheadTraps.begin(), special.level.overheadTraps.end(),
             [](const OverheadTrap& trap) { return trap.style == TrapStyle::Crusher; });
@@ -305,7 +306,7 @@ int runSelfTests() {
         runAdventureTests();
         runEconomyTests();
         runStarTests();
-        std::cout << "PASS: five campaign routes, five feather routes, jump feel, adventure hazards, menu, fullscreen mapping, combat, boss, endless, scoring\n";
+        std::cout << "PASS: fifteen campaign routes, five feather routes, jump feel, adventure hazards, menu, fullscreen mapping, combat, boss, endless, scoring\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

@@ -37,7 +37,7 @@ public:
     void defeatEnemy(std::size_t index);
     void defeatBoss();
     // 从一次性奖励记录查询击杀，死亡重生不丢失，重新挑战会清除。
-    bool hasDefeatedEnemy() const;
+    int defeatedEnemyCount() const;
     bool hasDefeatedBoss() const;
     // 星羽为额外探索奖励，与普通障碍编号分开，重生后不重复发分。
     void collectFeather(std::size_t index);

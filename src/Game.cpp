@@ -224,6 +224,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     bool progressSaved = false;
     // 通关存档失败后的重试间隔：失败时约每秒重试一次，不再每帧静默重试。
     float saveRetryDelay = 0;
+    float banRetryDelay = 0;
     if (smokeTest) {
         world.load(0);
         menu.page = (preview == Preview::Home || preview == Preview::Login) ? Page::Home :
@@ -295,12 +296,18 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         world.player.body = {world.level.goal.x - 120.0f, deck.y - 28.0f, 24, 28};
     }
     // 主题预览定位到具有代表性的机关区域，真实关卡配置与正常游戏一致。
-    if (preview == Preview::Bridge || preview == Preview::Enemies || preview == Preview::Lasers || preview == Preview::Boss || preview == Preview::Final || preview == Preview::Highland || preview == Preview::Endless) {
-        const int chapter = preview == Preview::Bridge ? 1 : (preview == Preview::Enemies ? 2 : (preview == Preview::Lasers ? 3 : (preview == Preview::Boss ? 4 : (preview == Preview::Highland ? 10 : 14))));
-        world.load(chapter, preview == Preview::Endless);
-        if (preview == Preview::Boss || preview == Preview::Final) {
+    if (preview == Preview::Bridge || preview == Preview::Enemies || preview == Preview::Lasers || preview == Preview::Boss || preview == Preview::Cloud || preview == Preview::Popcorn || preview == Preview::Final || preview == Preview::Highland || preview == Preview::Endless) {
+        int chapter = 14;
+        if (preview == Preview::Bridge) chapter = 1;
+        if (preview == Preview::Enemies) chapter = 2;
+        if (preview == Preview::Lasers) chapter = 3;
+        if (preview == Preview::Boss || preview == Preview::Popcorn) chapter = 4;
+        if (preview == Preview::Cloud) chapter = 9;
+        if (preview == Preview::Highland) chapter = 10;
+        world.load(chapter, preview == Preview::Endless, preview == Preview::Popcorn);
+        if (preview == Preview::Boss || preview == Preview::Cloud || preview == Preview::Popcorn || preview == Preview::Final) {
             // 停在新位置 BOSS 的左侧，画面同时拍到 BOSS 与终点门。
-            world.player.body = {world.level.bossBody.x - 220.0f, world.level.bossBody.y + world.level.bossBody.h - 28.0f, 24, 28};
+            world.player.body = {world.level.bossBody.x - 130.0f, world.level.bossBody.y + world.level.bossBody.h - 28.0f, 24, 28};
         }
         // 苍崖逐风预览停在扩展段的巡逻者前方，用来核对这一关确实有怪物生成。
         else if (preview == Preview::Highland) {
@@ -318,8 +325,8 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     }
     // 第三步：记录前一帧按键，统一处理菜单与游戏的单次按下事件，防止跨页面误触发。
     if (preview == Preview::Adventure) {
-        // 定位到第五关高路，真实更新触发落刺预警，便于检查角色和机关的可读性。
-        world.load(4); world.player.body = {385, 195, 24, 28}; world.player.grounded = false;
+        // 定位到第八关高路，真实更新触发落刺预警，便于检查角色和机关的可读性。
+        world.load(7); world.player.body = {385, 195, 24, 28}; world.player.grounded = false;
         world.update({}, FixedStep);
     }
     if (preview == Preview::Death || preview == Preview::Exhausted) world.deathBurst.update(0.6f);
@@ -429,7 +436,8 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             if (action == MenuAction::Denied) sound.play(true);
             if (action == MenuAction::Start) {
                 if (world.endless) endlessSession = world;
-                world.load(menu.chosenLevel, menu.endlessMode);
+                // 在第五关卡片按住 Shift 确认，进入隐藏挑战；仍需正常解锁该关。
+                world.load(menu.chosenLevel, menu.endlessMode, keys[VK_SHIFT]);
                 applyGrowth(world);
             }
             if (action == MenuAction::Continue && !world.endless && endlessSession) {
@@ -446,7 +454,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             menu.openPlayShop();
             accumulator = 0;
             pendingJump = false;
-        } else if (pressed(VK_ESCAPE)) {
+        } else if (pressed(VK_ESCAPE) && !world.banPending) {
             // 第六步：游戏中返回菜单只切换页面，不复位角色、积分或机关计时。
             menu.home();
             accumulator = 0;
@@ -525,6 +533,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             if (world.banPending) action = DeathAction::None;
             if (action != DeathAction::None) {
                 if (action == DeathAction::Restart) world.restart(); else world.respawn();
+                applyGrowth(world);
                 paused = false;
                 pendingJump = false;
                 accumulator = 0;
@@ -558,17 +567,17 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             } else { accumulator = 0; pendingJump = false; }
 
         }
+        // 调试模式不写真实档案。存档失败时保留本次死亡，每秒尝试一次。
         if (world.banPending) {
-            // 无尽模式被 Claude 封禁只结束本局，不删除闯关进度；闯关模式仍清空存档进度。
-            if (world.endless) {
-                world.banPending = false;
-                world.deathReason = L"封禁命中：本局结束，闯关进度不受影响";
-            } else if (smokeTest || debugSession || account.resetCampaign()) {
-                // 调试账户只改内存；正式游戏必须成功保存后才能离开封禁结算。
-                account.unlocked = allLevels ? 15 : 1; account.bestStars.fill(0); account.bestScores.fill(0);
-                world.banPending = false; world.chapter = 0; world.checkpointActive = false;
-                world.stamina = 0; menu.chosenLevel = 0;
-                world.deathReason = L"封禁命中：闯关进度已清零，请从第一关重新开始";
+            banRetryDelay -= static_cast<float>(frameTime);
+            if (banRetryDelay <= 0) {
+                if (smokeTest || debugSession || account.returnToChapterEleven()) {
+                    world.banPending = false;
+                    menu.chosenLevel = 10;
+                    banRetryDelay = 0;
+                } else {
+                    banRetryDelay = 1;
+                }
             }
         }
         // 通关存档：成功才标记已保存；失败时按固定间隔重试，并由 HUD 与结算页明确提示，
@@ -657,6 +666,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             case Preview::Bridge: path = L"bridge-smoke-test.png"; break;
             case Preview::Enemies: path = L"enemies-smoke-test.png"; break;
             case Preview::Lasers: path = L"lasers-smoke-test.png"; break;
+            case Preview::Cloud: path = L"cloud-smoke-test.png"; break;
+            case Preview::Popcorn: path = L"popcorn-smoke-test.png"; break;
+            case Preview::Weapons: path = L"weapons-smoke-test.png"; break;
             case Preview::Boss: path = L"boss-smoke-test.png"; break;
             case Preview::Final: path = L"final-smoke-test.png"; break;
             case Preview::Highland: path = L"highland-smoke-test.png"; break;
@@ -829,7 +841,7 @@ void Game::render() const {
         label(760, 596, invincible ? L"无敌：开  (I)" : L"无敌：关  (I)", 17,
             invincible ? RGB(205, 255, 226) : RGB(196, 213, 231));
     }
-    if (menu.settings.showHints)
+    if (menu.settings.showHints && (world.endless || world.chapter == 10))
         label(32, 590, world.endless ? L"W 短按小跳 / 长按高跳；S 快落，J 射击。" :
             levelInfo(world.chapter).hint, 18, RGB(220, 231, 237));
     // 存档状态提示：最近一次写入失败或正在使用备用目录时直接显示，让玩家知道进度会存到哪里。

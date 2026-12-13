@@ -1,2 +1,7 @@
 // 用户提供的封禁图片随 EXE 打包。
 101 PNG "../assets/claude-ban.png"
+// 四个首领的透明图集随游戏一起发布，每张依次为待机、蓄力、攻击。
+102 PNG "../assets/boss-concepts/PuddingSlime.png"
+103 PNG "../assets/boss-concepts/MarshmallowCloud.png"
+104 PNG "../assets/boss-concepts/InkyTako.png"
+105 PNG "../assets/boss-concepts/PopcornPop.png"

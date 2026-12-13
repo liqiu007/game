@@ -189,7 +189,8 @@ void runExtendedTests() {
             checkRoadHeights(layout);
             checkFlagLanes(layout);
             // 第三关有四名开局巡逻者和六名扩展段巡逻者，迁移后应全部能找到落点。
-            const int expected = chapter == 2 ? 10 : 6 + chapter * 6 / 14 + (layout.banStorm ? 1 : 0);
+            if (chapter < 2) require(layout.enemies.empty(), "Tutorials must not spawn patrols");
+            const int expected = chapter < 2 ? 0 : (chapter == 2 ? 10 : 6 + chapter * 6 / 14 + (layout.banStorm ? 1 : 0));
             if (layout.enemies.size() < static_cast<std::size_t>(expected))
                 throw std::runtime_error("Missing safe patrols in chapter " + std::to_string(chapter + 1));
         }
@@ -206,33 +207,29 @@ void runExtendedTests() {
         crowded.spikeScores == std::vector<int>{30} && crowded.overheadTraps.size() == 1 &&
         crowded.overheadTraps.front().linkedSpike == 0, "Crusher pruning split a group or broke indices");
     checkPlatformLimits(crowded);
-    // 三种武器命中效果独立于普通弹丸，并严格限制 Claude 与 GPT 的出现关卡。
-    for (int level = 0; level < 6; ++level) {
-        World early; early.load(level);
-        for (const auto& enemy : early.level.enemies) require(enemy.avatar != 0, "Claude appeared before chapter seven");
-    }
-    // 第一、二关只有近战 Grok；第三关起 GPT 才会被抽到，反复生成确保它确实登场。
-    for (int level = 0; level < 2; ++level) {
-        World early; early.load(level);
-        for (const auto& enemy : early.level.enemies) require(enemy.avatar == 2, "GPT appeared before chapter three");
-    }
-    bool gptSeen = false;
-    for (int attempt = 0; attempt < 20 && !gptSeen; ++attempt) {
-        World third; third.load(2);
-        for (const auto& enemy : third.level.enemies) {
-            require(enemy.avatar == 1 || enemy.avatar == 2, "Invalid monster in chapter three");
-            gptSeen = gptSeen || enemy.avatar == 1;
+    // 按真实关号检查所有投放路径，首秀和星级目标必须出现，不能靠多抽几次碰运气。
+    for (int n = 1; n <= 15; ++n) {
+        const Level level = Level::campaign(n - 1);
+        bool seen[4]{};
+        for (const auto& e : level.enemies) {
+            require(e.avatar >= 0 && e.avatar < 4, "Unknown enemy");
+            seen[e.avatar] = true;
         }
-    }
-    require(gptSeen, "GPT must appear from chapter three");
-    // 最终关始终同时出现 Claude 和 GPT，任何随机结果都不会生成 Grok。
-    for (int attempt = 0; attempt < 12; ++attempt) {
-        World finale; finale.load(14); bool claude = false, gpt = false;
-        for (const auto& enemy : finale.level.enemies) {
-            require(enemy.avatar != 2, "Final chapter must not spawn Grok");
-            claude = claude || enemy.avatar == 0; gpt = gpt || enemy.avatar == 1;
-        }
-        require(claude && gpt, "Final chapter must contain Claude and GPT");
+        if (n < 5) require(!seen[1], "Early GPT");
+        if (n < 10) require(!seen[3], "Early Gemini");
+        if (n < 11) require(!seen[0], "Early Claude");
+        if (n >= 10) require(!seen[2], "Late Grok");
+        if (n == 5 || n == 13 || n == 15) require(seen[1], "Missing GPT");
+        if (n == 10) require(seen[3], "Missing Gemini");
+        if (n == 11 || n == 12 || n == 15) require(seen[0], "Missing Claude");
+        if (n == 1) require(!level.spikes.empty() && level.overheadTraps.empty() && level.fragile.empty(), "Tutorial hazards");
+        if (n < 4) require(level.lasers.empty(), "Early laser");
+        if (n < 6) require(level.cannons.empty(), "Early cannon");
+        if (n < 7) require(level.fists.empty(), "Early fist");
+        if (n < 8) require(level.fallingSpikes.empty(), "Early falling spike");
+        if (n == 8) require(!level.fallingSpikes.empty(), "Missing falling spike");
+        if (n < 9) require(level.saws.empty(), "Early saw");
+        require((levelInfo(n - 1).hint[0] != 0) == (n == 11), "Unexpected chapter hint");
     }
     // Claude 在旧射程以外且存在高度差时仍能朝玩家甩出放大图片。
     World ranged; ranged.level.platforms.clear(); ranged.level.spikes.clear(); ranged.level.overheadTraps.clear();
@@ -290,19 +287,7 @@ void runExtendedTests() {
     axe.level.enemies = {{{80,200,26,28},70,100,0,1,true,2,1.4f}};
     updateCombat(axe,{},axe.player,FixedStep);
     require(axe.dead && axe.health == 0, "Grok axe must kill a one-health player");
-    // Gemini（avatar 3）从第四关起登场，每 2.6 秒发射交织双星，命中正常致死不清档。
-    for (int level = 0; level < 3; ++level) {
-        World earlyGem; earlyGem.load(level);
-        for (const auto& enemy : earlyGem.level.enemies)
-            require(enemy.avatar != 3, "Gemini must not appear before chapter four");
-    }
-    bool geminiSeen = false;
-    for (int attempt = 0; attempt < 30 && !geminiSeen; ++attempt) {
-        World fourth; fourth.load(3);
-        for (const auto& enemy : fourth.level.enemies)
-            if (enemy.avatar == 3) geminiSeen = true;
-    }
-    require(geminiSeen, "Gemini must appear from chapter four");
+    // 第十关起出现的 Gemini 仍发射交织双星。
     World gemWait; gemWait.level.platforms.clear(); gemWait.level.spikes.clear(); gemWait.level.overheadTraps.clear();
     gemWait.player.body = {400,200,24,28};
     gemWait.level.enemies = {{{100,200,26,28},80,120,0,1,true,3,GeminiFireInterval - 0.1f}};
@@ -404,7 +389,7 @@ void runExtendedTests() {
     }
     require(Menu{}.settings.windowSize == 3, "Game must default to fullscreen");
     // 第一组：五关名称、背景索引和专属机关完整，无尽入口不经过关卡选择。
-    const wchar_t* names[]{L"小试牛刀", L"断桥危机", L"敌人来袭", L"小心激光", L"终章：BOSS战"};
+    const wchar_t* names[]{L"小试牛刀", L"断桥危机", L"敌人来袭", L"小心激光", L"终章：瘫坐眩晕"};
     for (int i = 0; i < 5; ++i) {
         World w; w.load(i);
         require(w.level.theme == i && w.level.name.find(names[i]) != std::wstring::npos, "Five chapters must have exact names and distinct themes");
@@ -466,9 +451,11 @@ void runExtendedTests() {
     require(bridge.level.fragile[0].collapsed && bridge.player.body.y > firstBoard.y - 28, "Fragile bridge must collapse and let player fall");
     bridge.die(L"验证断桥重生"); bridge.respawn();
     require(!bridge.level.fragile[0].collapsed, "Respawn must restore fragile platforms");
-    bridge.health = 1; bridge.player.body = bridge.level.saws[0].body;
+    bridge.load(8);
+    require(!bridge.level.saws.empty(), "Missing chapter nine saw");
+    bridge.player.body = bridge.level.saws[0].body;
     steps(bridge, 1);
-    require(bridge.dead, "Moving saw must be lethal");
+    require(bridge.dead && bridge.challenge.killedBySaw, "Moving saw must be lethal");
     // 第二关出门那道断口是“必须二段跳”的门槛：单跳够不到对面，补一次 W 才落得上。
     // 这里真的跑一遍物理，而不是只看数字，保证手感门槛没被后续调整改回去。
     // 每一关的开局都要“单跳跃不过去、二段跳能过去”，而不是只看表里的数字。
@@ -512,10 +499,38 @@ void runExtendedTests() {
     const Rect laserBoard = laser.level.platforms[1];
     const float laserX = laser.level.lasers[0].body.x + 2.0f;
     laser.player.body = {laserX, laserBoard.y - 28, 24, 28}; steps(laser, 1);
-    require(laser.dead, "Active laser must kill player");
+    require(laser.dead && laser.challenge.killedByLaser, "Active laser must kill player");
     laser.restart(); laser.elapsed = 2; laser.player.body = {laserX, laserBoard.y - 28, 24, 28}; steps(laser, 1);
     require(!laser.dead, "Inactive laser must allow passage");
     // 第五组：第 5、10 关的 BOSS 可以选择绕过；第 15 关必须击败 BOSS，弹幕仍可伤人。
+    // 清掉场外干扰，分别验证贴地波、预警锁定和隐藏挑战的重开行为。
+    World arena;
+    arena.load(4);
+    arena.level.enemies.clear();
+    arena.player.body = {arena.level.bossBody.x - 180, arena.level.bossBody.bottom() - 28, 24, 28};
+    arena.bossTimer = 1.999f;
+    updateCombat(arena, {}, arena.player, FixedStep);
+    require(arena.projectiles.size() == 1 && arena.projectiles.front().body.bottom() == arena.level.bossBody.bottom(),
+        "Pudding wave must follow the floor");
+    arena.load(9);
+    arena.level.enemies.clear();
+    arena.level.cannons.clear();
+    arena.level.lasers.clear();
+    arena.level.saws.clear();
+    arena.player.body = {arena.level.bossBody.x - 180, arena.level.bossBody.bottom() - 28, 24, 28};
+    arena.bossTimer = 1.399f;
+    updateCombat(arena, {}, arena.player, FixedStep);
+    require(arena.bossCharging() && !arena.dead, "Lightning warning must be safe");
+    arena.player.body.x += 60;
+    arena.bossTimer = 1.999f;
+    updateCombat(arena, {}, arena.player, FixedStep);
+    require(!arena.dead, "Lightning must not follow a dodge");
+    arena.player.body.x -= 60;
+    updateCombat(arena, {}, arena.player, FixedStep);
+    require(arena.dead, "Lightning must strike the marked column");
+    arena.load(4, false, true);
+    arena.restart();
+    require(arena.level.bossKind == BossKind::Popcorn && arena.level.bossGate, "Hidden boss lost on restart");
     World optionalBoss; optionalBoss.load(4); optionalBoss.player.body = optionalBoss.level.goal; steps(optionalBoss, 1);
     require(optionalBoss.won, "Optional boss must not lock the fifth chapter goal");
     require(optionalBoss.level.boss && !optionalBoss.level.bossGate, "Fifth chapter must carry an optional boss");
@@ -592,7 +607,7 @@ void runExtendedTests() {
     require(endless.scoring.total() == score, "Generation must not award old platforms again");
     endless.restart();
     require(endless.endless && endless.scoring.total() == 0 && endless.player.body.x == 60, "Endless restart must reset run but keep mode");
-    // 第六组补充：无尽模式深远区域必须覆盖三种怪物、落刺、炮台，并随深度切换背景主题。
+    // 第六组补充：无尽模式深远区域必须覆盖四种怪物、落刺、炮台，并随深度切换背景主题。
     World deep; deep.load(0, true);
     for (int wave = 0; wave < 60; ++wave) {
         deep.player.body.x = deep.level.width - 600;
@@ -600,13 +615,19 @@ void runExtendedTests() {
     }
     checkRoadHeights(deep.level);
     checkPlatformLimits(deep.level);
+    require(!deep.level.fallingSpikes.empty(), "Endless must contain falling spikes");
+    require(!deep.level.cannons.empty(), "Endless must contain horizontal cannons");
+    require(deep.level.theme != 5, "Endless must vary background theme with depth");
+    // 深处继续抽样，避免短路线恰好缺少某种随机敌人。
+    for (int wave = 0; wave < 180; ++wave) {
+        deep.player.body.x = deep.level.width - 600;
+        deep.extendEndless();
+    }
     bool avatars[4]{false, false, false, false};
     for (const auto& deepEnemy : deep.level.enemies)
         if (deepEnemy.avatar >= 0 && deepEnemy.avatar < 4) avatars[deepEnemy.avatar] = true;
     require(avatars[0] && avatars[1] && avatars[2] && avatars[3], "Endless must eventually spawn Claude, GPT, Grok and Gemini");
-    require(!deep.level.fallingSpikes.empty(), "Endless must contain falling spikes");
-    require(!deep.level.cannons.empty(), "Endless must contain horizontal cannons");
-    require(deep.level.theme != 5, "Endless must vary background theme with depth");
+
     // 落刺会在玩家走到正下方时预警落下，一滴血会被直接清空。
     World drop; drop.load(0, true);
     // 最早的落刺候选位于断桥，继续生成到下一个实体平台上的落刺。
@@ -718,12 +739,12 @@ void runExtendedTests() {
                         require(titles[i] != titles[j], "Campaign level names must be unique");
                 require(titles[5].find(L"水平弹幕") != std::wstring::npos, "Level 6 must be renamed");
                 require(titles[14].find(L"终焉") != std::wstring::npos, "Final level must be renamed");
-                // 每一关都必须真的生成怪物：至少六只，且形象编号有效（-1 表示忘了赋值）。
+                // 第三关起都必须生成怪物：至少六只，且形象编号有效（-1 表示忘了赋值）。
                 // 机关表漏写 enemies.push_back 时曾经出现过整关只有机关没有敌人的情况。
                 for (int i = 0; i < 15; ++i) {
                     World armed; armed.load(i);
                     checkPlatformLimits(armed.level);
-                    if (armed.level.enemies.size() < 6)
+                    if (i >= 2 && armed.level.enemies.size() < 6)
                         throw std::runtime_error(("Chapter " + std::to_string(i + 1) + " must spawn at least six enemies").c_str());
                     for (const auto& armedEnemy : armed.level.enemies)
                         require(armedEnemy.avatar >= 0 && armedEnemy.avatar < 4, "Campaign enemies must have a valid avatar");

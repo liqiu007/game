@@ -26,10 +26,23 @@ bool sameParameters(const SpikeActivity& a, const SpikeActivity& b) {
 }
 void runEconomyTests() {
         // 玩家昵称隔离、解锁持久化与空昵称验证，测试不接触真实玩家目录。
-    const auto folder = std::filesystem::temp_directory_path() / ("game-profiles-" + std::to_string(GetCurrentProcessId()));
+    // 同一进程号可能被系统重复使用，避免读取过去中断测试遗留的档案。
+    const auto testId = std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64());
+    // 测试程序旁边的目录可写时优先使用，避免受系统临时目录权限影响。
+    wchar_t executable[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, executable, MAX_PATH);
+    auto testRoot = std::filesystem::path(executable).parent_path();
+    std::error_code probeError;
+    const auto probe = testRoot / ("game-probe-" + testId);
+    if (std::filesystem::create_directory(probe, probeError))
+        std::filesystem::remove(probe, probeError);
+    else
+        testRoot = std::filesystem::temp_directory_path();
+    const auto folder = testRoot / ("game-profiles-" + testId);
     Account firstPlayer, secondPlayer, restored;
     expect(!firstPlayer.login(L"   ", folder), "Blank nickname accepted");
-    expect(firstPlayer.login(L"测试甲", folder) && firstPlayer.unlocked == 1, "New player must start with one level");
+    expect(firstPlayer.login(L"测试甲", folder), "Cannot create temporary test profile");
+    expect(firstPlayer.unlocked == 1, "New player must start with one level");
     expect(!firstPlayer.complete(1, 3, 100), "Locked level awarded progress");
     expect(firstPlayer.earn(25) && firstPlayer.complete(0, 2, 600), "Progress write failed");
     expect(secondPlayer.login(L"测试乙", folder) && secondPlayer.coins == 0 && secondPlayer.unlocked == 1, "Profiles mixed");
@@ -78,13 +91,18 @@ void runEconomyTests() {
     expect(loaded.login(L"药水测试", folder) && loaded.potions == 0 && loaded.grenades == 3 &&
         loaded.bestScores[0] == 400, "Legacy potion migration");
     std::filesystem::remove(medicine.path);
-    // 封禁清零后重新登录验证持久化；金币和另一个昵称均不受影响。
-    expect(restored.resetCampaign(), "Campaign reset save failed");
-    Account bannedReload; expect(bannedReload.login(L"测试甲", folder) && bannedReload.unlocked == 1 && bannedReload.bestStars[0] == 0 && bannedReload.bestScores[0] == 0 && bannedReload.coins == 25, "Campaign reset persistence failed");
+    // 后期封禁只锁回第十一关，原有纪录与库存保留，重新登录仍可从十一关继续解锁。
+    expect(restored.returnToChapterEleven() && restored.unlocked == 2, "Ban unlocked new levels");
+    for (int i = 1; i < 15; ++i) expect(restored.complete(i, 3, 1000), "Prepare late game");
+    expect(restored.returnToChapterEleven(), "Ban save failed");
+    Account bannedReload;
+    expect(bannedReload.login(L"测试甲", folder) && bannedReload.unlocked == 11 && bannedReload.bestStars[0] == 2 &&
+        bannedReload.bestScores[14] == 1000 && bannedReload.coins == 25, "Ban lost records");
+    expect(bannedReload.complete(10, 1, 10) && bannedReload.unlocked == 12 && bannedReload.bestStars[10] == 3, "Replay after ban");
     expect(secondPlayer.coins == 0 && secondPlayer.unlocked == 1, "Ban affected another profile");
     std::filesystem::remove(firstPlayer.path); std::filesystem::remove(secondPlayer.path); std::filesystem::remove(folder);
     // 存档目录回退：默认目录不可写时自动换成备用目录，保证通关解锁不会静默丢失。
-    const auto fallbackRoot = std::filesystem::temp_directory_path() / ("game-fallback-" + std::to_string(GetCurrentProcessId()));
+    const auto fallbackRoot = testRoot / ("game-fallback-" + testId);
     std::error_code fallbackError;
     std::filesystem::create_directories(fallbackRoot, fallbackError);
     const auto blocked = fallbackRoot / L"blocked";
@@ -104,7 +122,7 @@ void runEconomyTests() {
     expect(!fallbackReload.earn(10) && fallbackReload.lastSaveFailed && fallbackReload.coins == 0, "Write failure must be reported");
     std::filesystem::remove_all(fallbackRoot, fallbackError);
     // 多份档案并存时取最新写入的一份：沙箱里产生的进度回到普通启动后仍然生效，不会被旧档覆盖。
-    const auto newestRoot = std::filesystem::temp_directory_path() / ("game-newest-" + std::to_string(GetCurrentProcessId()));
+    const auto newestRoot = testRoot / ("game-newest-" + testId);
     const auto olderDir = newestRoot / L"older";
     const auto newerDir = newestRoot / L"newer";
     std::filesystem::create_directories(olderDir, fallbackError); std::filesystem::create_directories(newerDir, fallbackError);
@@ -123,7 +141,7 @@ void runEconomyTests() {
     std::filesystem::remove_all(newestRoot, fallbackError);
     // 登录界面只读实时预览、角色配色联动、20 字上限、异常拦截与全分辨率坐标换算测试。
     {
-        const auto loginRoot = std::filesystem::temp_directory_path() / ("game-login-preview-" + std::to_string(GetCurrentProcessId()));
+        const auto loginRoot = testRoot / ("game-login-preview-" + testId);
         const auto uncreatedDir = loginRoot / L"never-created";
         std::filesystem::remove_all(loginRoot, fallbackError);
 
@@ -218,7 +236,7 @@ void runEconomyTests() {
     }
     // 临时账户与真实用户存档隔离，验证存盘、余额不足、去重购买及菜单返回。
     Account wallet; wallet.ready = true;
-    wallet.path = std::filesystem::temp_directory_path() / ("game-wallet-test-" + std::to_string(GetCurrentProcessId()) + ".txt");
+    wallet.path = testRoot / ("game-wallet-test-" + testId + ".txt");
     expect(wallet.earn(40) && wallet.coins == 40, "Wallet credit failed");
     expect(!wallet.buy(1) && wallet.coins == 40, "Insufficient purchase charged coins");
     expect(wallet.buy(0) && wallet.coins == 10 && wallet.owned == 1, "Purchase failed");
@@ -235,7 +253,7 @@ void runEconomyTests() {
     std::filesystem::remove(wallet.path);
     // 养成账目：白饭只记一次、点数可分配、速度/弹跳公式严格线性。
     Account grow; grow.ready = true;
-    grow.path = std::filesystem::temp_directory_path() / ("game-growth-test-" + std::to_string(GetCurrentProcessId()) + ".txt");
+    grow.path = testRoot / ("game-growth-test-" + testId + ".txt");
     expect(grow.awardRice(0) && grow.attributePoints == 1 && grow.riceMask == 1, "Rice award failed");
     expect(!grow.awardRice(0) && grow.attributePoints == 1, "Duplicate rice awarded");
     expect(grow.spendAttribute(0) && grow.attributePoints == 0 && grow.speedUpgrades == 1, "Speed point spend failed");

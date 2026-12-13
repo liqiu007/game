@@ -112,6 +112,9 @@ LevelInfo levelInfo(int chapter);
 // 难度档 1~5：由关卡序号推出，选关界面用它画出星级，也用来决定追加压力的多少。
 int levelDifficulty(int chapter);
 
+// 三个主线首领和第五关的隐藏挑战共用血量、受击和结算规则。
+enum class BossKind { Pudding, Cloud, Kraken, Popcorn };
+
 // 关卡使用世界坐标；分值数组与对应的尖刺/平台数组按索引匹配。
 struct Level {
     std::vector<Rect> platforms;
@@ -133,6 +136,7 @@ struct Level {
     bool boss = false;
     // BOSS 的站位按终点平台推导，三个 BOSS 关都守在关卡最后。
     Rect bossBody;
+    BossKind bossKind = BossKind::Pudding;
     // 是否必须击败 BOSS 才能进入终点：第 5、10 关可以选择绕过，第 15 关必须击败。
     bool bossGate = false;
     // 终焉关专属：Claude 与 BOSS 一起守在关卡最后，持续甩出封禁图片。
@@ -152,6 +156,16 @@ struct Level {
     static Level campaign(int index);
     // 地形生成完成后统一分配平台的两个机关名额；无尽段使用 -1。
     void limitPlatformHazards(int stage);
+};
+
+// 一次挑战的经历：普通重生保留，重开或换关时统一清空。
+struct ChallengeRecord {
+    bool fellIntoPit = false;
+    bool killedByLaser = false;
+    bool killedBySaw = false;
+    bool killedByClaude = false;
+    bool blastedClaude = false;
+    bool hitByGpt = false;
 };
 
 // 规则层不直接调用 EasyX，便于在不创建窗口的情况下验证物理与通关。
@@ -180,7 +194,10 @@ public:
     bool dead = false;
     // 测试用无敌：跳过伤害、死亡和封禁结算，但仍允许手动强制死亡。
     bool invincible = false;
-    bool banPending = false;
+    ChallengeRecord challenge;
+    bool banPending = false;       // 等待写入昵称档案
+    bool returnToEleven = false;   // 本次死亡只能回到第十一关起点
+    void dieFromClaude();
     DeathBurst deathBurst;
     std::wstring deathReason;
     ScoreSystem scoring;
@@ -195,6 +212,11 @@ public:
     void setGrowth(int speedUpgrades, int jumpUpgrades);
     int facing = 1, bossHealth = 12;
     float shootCooldown = 0, bossTimer = 0;
+    float bossAttackTime = 0;  // 攻击姿态剩余秒数
+    float lightningX = 0;      // 落雷预警后锁定位置，不再跟随玩家
+    float bossInterval = 2.0f;  // 每轮结束再调速，保证预警不会被半血切换跳过
+    bool bossCharging() const { return bossTimer >= bossInterval - 0.6f; }
+    Rect lightningArea() const { return {lightningX - 16, 112, 32, level.bossBody.bottom() - 112}; }
     std::vector<Projectile> projectiles;
 
     // 构造时放置角色；每个固定步长推进一次物理与机关。
@@ -203,7 +225,7 @@ public:
     // 死亡结算只记录一次；重生扣费并保留存档点；重开清空本局、恢复体力。
     // 只有死亡且有体力时才执行付费重生；初始化和换关走独立复位入口。
     bool respawn();
-    bool canRespawn() const { return dead && (endless || stamina > 0); }
+    bool canRespawn() const { return dead && !banPending && (endless || stamina > 0 || returnToEleven); }
     // force=true 用于玩家主动结束挑战，无视无敌测试开关。
     // 手榴弹运行状态：位置/速度属于世界坐标，爆炸计时只用于表现层扩散光圈。
     // 半径按角色视觉身高约 54px 的 4/3 直径换算，约等于 36px。
@@ -217,7 +239,7 @@ public:
     void detonateGrenade(float x, float y);
     void die(const wchar_t* reason, bool force = false);
     void restart();
-    void load(int index, bool endlessMode = false);
+    void load(int index, bool endlessMode = false, bool hiddenBoss = false);
     void extendEndless();
     void collapsePlatform(FragilePlatform& piece);
     bool platformSolid(std::size_t index) const;

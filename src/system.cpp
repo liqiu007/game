@@ -71,8 +71,11 @@ void ScoreSystem::resetCoins() {
 }
 void ScoreSystem::spendRespawn() { score = std::max(0, score - RespawnCost); }
 void ScoreSystem::defeatEnemy(std::size_t index) { award(std::size_t{0xC0000000} + index, 200); }
-bool ScoreSystem::hasDefeatedEnemy() const {
-    return std::any_of(awarded.begin(), awarded.end(), [](std::size_t id) { return id >= 0xC0000000 && id < 0xD0000000; });
+int ScoreSystem::defeatedEnemyCount() const {
+    // 按已发奖的敌人编号计数，重生后重复击败同一只不会多算。
+    int count = 0;
+    for (auto id : awarded) if (id >= 0xC0000000 && id < 0xD0000000) ++count;
+    return count;
 }
 bool ScoreSystem::hasDefeatedBoss() const {
     return std::find(awarded.begin(), awarded.end(), std::size_t{0xFFFFFFFE}) != awarded.end();
@@ -135,7 +138,7 @@ void drawDeathScreen(const World& world) {
     }
     // 第二步：透明绘制死亡原因、冻结分数、障碍数和死亡次数。
     setbkmode(TRANSPARENT);
-    centered(145, world.canRespawn() ? L"你死了！" : L"体力耗尽", 56, RGB(255, 255, 255));
+    centered(145, world.returnToEleven ? L"封禁命中" : (world.canRespawn() ? L"你死了！" : L"体力耗尽"), 56, RGB(255, 255, 255));
     centered(218, world.deathReason, 20, RGB(232, 205, 205));
     centered(257, L"分数：" + std::to_wstring(world.scoring.deathScore()), 30, RGB(255, 230, 90));
     centered(302, L"金币 " + std::to_wstring(world.scoring.coinsCollected()) +
@@ -151,6 +154,12 @@ void drawDeathScreen(const World& world) {
     if (client.right > 0 && client.bottom > 0)
         fitViewport(client.right, client.bottom).mapPoint(mouse.x, mouse.y, logicalX, logicalY);
     mouse.x = logicalX; mouse.y = logicalY;
+    if (world.returnToEleven) {
+        button(RespawnButton, world.banPending ? L"正在保存进度…" : L"回到第 11 关起点  [Enter / R]", mouse, !world.banPending);
+        button(RestartButton, L"重新挑战第 11 关  [Shift + R]", mouse, !world.banPending);
+        centered(491, L"历史星级、最高分、金币和背包已保留", 17, RGB(220, 197, 197));
+        return;
+    }
     button(RespawnButton, world.endless ? L"免费重生  [Enter / R]" : (world.canRespawn() ? L"重生  -1 体力 / -100 分  [Enter / R]" : L"体力不足，无法重生"), mouse, world.canRespawn());
     button(RestartButton, L"重新开始  [Shift + R]", mouse);
     centered(491, world.endless ? L"最远距离每米 20 分 · 回头不重复计分 · 金币不加分" : (world.canRespawn() ? L"重生扣分最低为 0 · 已吃金币不刷新 · 保留存档点" : L"本次挑战结束，请重新开始本关"), 17, RGB(220, 197, 197));
