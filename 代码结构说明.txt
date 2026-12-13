@@ -140,6 +140,7 @@ src/LevelDesign.cpp
       回归脚本从平台左端起跳后大约在 +30~40 处落地，机关贴得太近会让脚本一落地就
       被伸长尖刺或拳头顶死（实测第 7 关拳头偏移 50 时路线直接卡死）。
 
+  - 第 3～9 关逐步混用先前登场的机关。第 10 关用 inRecoveryZone 排除锯轮、炮台本台与下一台的巡逻者。
   - 断桥规则（isFragileIndex / sanitizeFragile）：
       断桥是踩上去会塌的平台；承载终点门的最后一块平台不允许是断桥，
       桥面上也不能站怪物、放激光/锯轮/炮台/拳头/落刺/金币或插旗帜。
@@ -159,7 +160,7 @@ src/main.cpp / src/Game.cpp 里的 Preview：
 src/Combat.cpp
   - updateCombat()：坍塌平台、锯轮、激光、巡逻敌人、BOSS 弹幕、炮台、隐藏拳头。
   - avatar 0=Claude，从第 11 关出现。闯关被击杀后 Account::returnToChapterEleven 将解锁上限退回第 11 关，保留成绩和物品。
-    1=GPT（每秒一发字符串弹幕，只眩晕 2 秒）、2=Grok（近战接触与斧击）、
+    1=GPT（射程内每 3 秒一发字符串弹幕，只眩晕 2 秒）、2=Grok（近战接触与斧击）、
     3=Gemini（第 10 关起替代 Grok，发射可击碎的正弦双星）。
   - 玩家射击：J 键每 0.22 秒一发，朝向跟随最后一次水平移动。
   - updateBoss 按 BossKind 处理贴地波、锁定落雷、扇形三连弹和隐藏冲刺。SceneRenderer 从内嵌图集取帧。
@@ -241,6 +242,7 @@ src/PlayerSystem.cpp 的 Account::complete()：记录通关、解锁下一关，
 九、测试工程
 ------------
 tests/WorldTests.cpp      物理、通关、计分、死亡、镜头、尖刺同步、设置项
+tests/RouteTests.cpp      --route-test 从出生点通过实际输入搜索完整战斗路线，额外抽测第 10 关
 tests/ExtendedTests.cpp   十五关配置与真实路线、机关、BOSS 门、无尽模式、选关
 tests/EconomyTests.cpp    金币、体力/重生费用、伪随机稳定性、存档回退与迁移
 tests/StarTests.cpp       星级条件与通关冻结

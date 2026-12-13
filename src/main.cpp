@@ -5,6 +5,7 @@
 int main(int argc, char* argv[]) {
     // 第一步：自测只运行规则测试，不创建图形窗口，退出码供命令行检查。
     if (argc > 1 && std::string_view(argv[1]) == "--self-test") return game::runSelfTests();
+    if (argc > 1 && std::string_view(argv[1]) == "--route-test") return game::runRouteTests();
     game::Game application;
     // 第六关交互调试直接启动，不修改玩家正式存档。
     if (argc > 1 && std::string_view(argv[1]) == "--all-levels") return application.run(game::Preview::None, false, true);

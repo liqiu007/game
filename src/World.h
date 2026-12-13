@@ -252,6 +252,7 @@ private:
 };
 // 测试入口返回 0 表示通过，非零表示发现问题。
 int runSelfTests();
+int runRouteTests();
 void runExtendedTests();
 void runAdventureTests();
 void runEconomyTests();

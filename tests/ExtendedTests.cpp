@@ -126,7 +126,7 @@ void baitNearby(World& w) {
     }
 }
 void silenceAhead(World& w) {
-    // GPT 每秒发射一发字符串弹幕且命中会眩晕，路线规划前先按住 J 击倒同一平台前方的施法者。
+    // GPT 每 3 秒发射一发字符串弹幕且命中会眩晕，路线规划前先按住 J 击倒同一平台前方的施法者。
     // 只在副本里尝试，任何一次尝试中弹身亡都不会污染真实状态。
     for (std::size_t index = 0; index < w.level.enemies.size(); ++index) {
         if (!w.level.enemies[index].alive || w.level.enemies[index].avatar != 1) continue;
@@ -147,7 +147,7 @@ bool travelTo(World& world, float target) {
     if (!world.endless) {
         silenceAhead(world);
     } else {
-        // 无尽模式机关密度高，站桩清怪会改变落刺与锯轮相位；GPT 的一秒字符串弹幕已在专用用例与
+        // 无尽模式机关密度高，站桩清怪会改变落刺与锯轮相位；GPT 的字符串弹幕已在专用用例与
         // 闯关路线中覆盖，这里只保留地形与机关的通行性验证，因此直接把前方 GPT 标记为已击倒。
         // 下落尖刺的预警与伤害由下面的“Falling spike must hit”用例单独覆盖，其余段落差过大时
         // 脚本等待窗口太窄，这里同样只保留对地形与其余机关的回归。
@@ -188,7 +188,7 @@ void runExtendedTests() {
             const Level layout = Level::campaign(chapter);
             checkRoadHeights(layout);
             checkFlagLanes(layout);
-            // 第三关有四名开局巡逻者和六名扩展段巡逻者，迁移后应全部能找到落点。
+            // 第三关加入断桥和地刺后仍需保留十名巡逻者。
             if (chapter < 2) require(layout.enemies.empty(), "Tutorials must not spawn patrols");
             const int expected = chapter < 2 ? 0 : (chapter == 2 ? 10 : 6 + chapter * 6 / 14 + (layout.banStorm ? 1 : 0));
             if (layout.enemies.size() < static_cast<std::size_t>(expected))
@@ -223,11 +223,36 @@ void runExtendedTests() {
         if (n == 10) require(seen[3], "Missing Gemini");
         if (n == 11 || n == 12 || n == 15) require(seen[0], "Missing Claude");
         if (n == 1) require(!level.spikes.empty() && level.overheadTraps.empty() && level.fragile.empty(), "Tutorial hazards");
+        // 复用前面学过的机关，同时检查新机关不会提前出现。
+        if (n >= 3 && n <= 8) require(!level.fragile.empty() && !level.spikes.empty(), "Missing bridge or spikes");
+        if (n >= 4 && n <= 8) require(!level.lasers.empty(), "Missing laser");
+        if (n == 8) require(!level.fists.empty(), "Missing fist after debut");
+        if (n == 9) require(!level.fallingSpikes.empty() && !level.fists.empty(), "Missing earlier traps");
         if (n < 4) require(level.lasers.empty(), "Early laser");
         if (n < 6) require(level.cannons.empty(), "Early cannon");
         if (n < 7) require(level.fists.empty(), "Early fist");
         if (n < 8) require(level.fallingSpikes.empty(), "Early falling spike");
         if (n == 8) require(!level.fallingSpikes.empty(), "Missing falling spike");
+        // 第十关检查最终生成结果，包含旗帜选址后的敌人迁移。
+        if (n == 10) {
+            require(!level.saws.empty() && !level.cannons.empty(), "Missing valley hazards");
+            int lastHazard = -4;
+            for (int i = 0; i < static_cast<int>(level.platforms.size()); ++i) {
+                const auto& p = level.platforms[i];
+                bool hazard = false;
+                for (const auto& saw : level.saws)
+                    if (saw.originX >= p.x && saw.originX < p.right()) hazard = true;
+                for (const auto& gun : level.cannons)
+                    if (gun.body.x >= p.x && gun.body.x < p.right()) hazard = true;
+                if (hazard) {
+                    require(i - lastHazard >= 4, "Valley hazards too close together");
+                    lastHazard = i;
+                }
+                if (i - lastHazard <= 1)
+                    for (const auto& e : level.enemies)
+                        require(e.right + e.body.w <= p.x || e.left >= p.right(), "Valley recovery zone occupied");
+            }
+        }
         if (n < 9) require(level.saws.empty(), "Early saw");
         require((levelInfo(n - 1).hint[0] != 0) == (n == 11), "Unexpected chapter hint");
     }
@@ -242,7 +267,7 @@ void runExtendedTests() {
     ban.projectiles.push_back({ban.player.body,0,0,2,true,ShotKind::Ban});
     updateCombat(ban, {}, ban.player, FixedStep);
     require(ban.dead && ban.health == 0 && ban.banPending, "Ban must bypass health and immunity");
-    // GPT 只有远程弹幕攻击：贴身接触不扣血，射速更快、弹速 260，命中只眩晕 2 秒。
+    // GPT 只有远程弹幕攻击：贴身接触不扣血，每 3 秒一发、弹速 260，命中只眩晕 2 秒。
     World gptTouch; gptTouch.level.platforms.clear(); gptTouch.level.spikes.clear(); gptTouch.level.overheadTraps.clear();
     gptTouch.player.body = {100,200,24,28};
     gptTouch.level.enemies = {{{100,200,26,28},80,120,0,1,true,1,0.0f}};
@@ -250,17 +275,21 @@ void runExtendedTests() {
     require(!gptTouch.dead && gptTouch.health == World::MaxHealth, "GPT must not hurt on contact");
     World gptShot; gptShot.level.platforms.clear(); gptShot.level.spikes.clear(); gptShot.level.overheadTraps.clear();
     gptShot.player.body = {400,200,24,28};
-    gptShot.level.enemies = {{{100,200,26,28},80,120,0,1,true,1,1.0f}};
-    updateCombat(gptShot, {}, gptShot.player, FixedStep);
+    gptShot.level.enemies = {{{100,200,26,28},80,120,0,1,true,1,0.0f}};
+    // 固定步长每秒 120 帧，首发和下一发都要等满 360 帧。
+    for (int volley = 0; volley < 2; ++volley) {
+        gptShot.projectiles.clear();
+        for (int frame = 1; frame < 360; ++frame) {
+            updateCombat(gptShot, {}, gptShot.player, FixedStep);
+            require(gptShot.projectiles.empty(), "GPT fired before three seconds");
+        }
+        updateCombat(gptShot, {}, gptShot.player, FixedStep);
+        require(gptShot.projectiles.size() == 1, "GPT must fire once every three seconds");
+    }
     require(gptShot.projectiles.size() == 1 && gptShot.projectiles[0].vx == 260.0f && gptShot.projectiles[0].hostile,
         "GPT shot must be faster than the old 130 pixels per second");
     require(gptShot.projectiles[0].kind == ShotKind::Text && !gptShot.projectiles[0].text.empty(),
         "GPT must fire a text string");
-    World gptSlow; gptSlow.level.platforms.clear(); gptSlow.level.spikes.clear(); gptSlow.level.overheadTraps.clear();
-    gptSlow.player.body = {400,200,24,28};
-    gptSlow.level.enemies = {{{100,200,26,28},80,120,0,1,true,1,0.9f}};
-    updateCombat(gptSlow, {}, gptSlow.player, FixedStep);
-    require(gptSlow.projectiles.empty(), "GPT must wait a full second before firing again");
     World stun; stun.player.body = {50,200,24,28};
     stun.projectiles.push_back({stun.player.body,0,0,2,true,ShotKind::Text,L"局部光滑性猜想"});
     updateCombat(stun, {}, stun.player, FixedStep);

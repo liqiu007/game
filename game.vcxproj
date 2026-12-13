@@ -67,6 +67,7 @@
     <ClCompile Include="src\main.cpp" /><ClCompile Include="src\World.cpp" />
     <ResourceCompile Include="src\Weapons.rc" /><ClCompile Include="src\Game.cpp" /><ClCompile Include="tests\WorldTests.cpp" />
     <ClCompile Include="tests\ExtendedTests.cpp" />
+    <ClCompile Include="tests\RouteTests.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

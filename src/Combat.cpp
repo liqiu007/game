@@ -123,7 +123,10 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                         direction * GeminiStarSpeed, 0, 5.0f, true, ShotKind::Star, L"", color, volley, centerY});
                 }
             }
-        } else if (enemy.attackTimer >= (enemy.avatar == 0 ? (w.level.banStorm ? 0.9f : 4.0f) : 1.0f)) {
+        } else {
+            // GPT 在射程内每 3 秒出手一次，Claude 按是否守门使用自己的间隔。
+            const float interval = rangedBan ? (w.level.banStorm ? 0.9f : 4.0f) : 3.0f;
+            if (enemy.attackTimer < interval) continue;
             enemy.attackTimer = 0;
             static std::mt19937 rng(std::random_device{}());
             // GPT 射出的是一段字符串文字，弹丸自带显示内容；Claude 仍然甩出封禁图片。
@@ -140,7 +143,7 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 height = 40.0f;
             }
             // Claude 出手时瞄准玩家所在方向；投掷后沿固定方向飞行，可跳跃躲开。
-            // GPT 2026-11-05 起改为每秒发射一次字符串弹幕，弹速保持每秒 260 像素。
+            // GPT 文字沿水平方向每秒移动 260 像素。
             float vx = (enemy.avatar == 0 ? 130.0f : 260.0f) * direction, vy = 0, life = 4;
             if (rangedBan) {
                 const float dy = w.player.body.y - enemy.body.y;
@@ -223,7 +226,7 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                 continue;
             }
             // 只有 GPT 的字符串弹幕会眩晕：命中不扣血，只封锁操作 2 秒；其余敌弹照常造成伤害。
-            // 已经被眩晕时不再延长，避免每秒一发的弹幕把角色永久锁死。
+            // 已经被眩晕时不再延长，避免多个 GPT 连续命中把角色永久锁死。
             if (shot.kind == ShotKind::Text) {
                 // 第十三关考查躲避，抗晕药水拦住眩晕仍然算命中。
                 w.challenge.hitByGpt = true;

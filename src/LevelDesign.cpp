@@ -170,37 +170,37 @@ const StageSpec Stages[15] = {
     {L"断桥危机", L"二段跳过断口 / 窄残柱", L"", 1,
      {72.0f, 66.0f, 72.0f}, {205.0f, 192.0f, 218.0f}, {380, 345, 310, 345, 380, 415}, 10,
      StepsBreak, static_cast<int>(std::size(StepsBreak)), (1u << 3) | (1u << 5) | (1u << 7), false},
-    // 3 敌人来袭：开局斜跳上台，之后平台最宽、机关最少，压力全部来自成排巡逻的敌人。
+    // 3 敌人来袭：开局斜跳上台，宽平台上的巡逻战中穿插断桥和地刺。
     {L"敌人来袭", L"Grok 登场 / 巡逻战", L"", 2,
-     {76.0f, 70.0f, 76.0f}, {200.0f, 188.0f, 212.0f}, {385, 345, 305, 345, 385, 425}, 7,
-     StepsPlateau, static_cast<int>(std::size(StepsPlateau)), 0u, false},
-    // 4 小心激光：开局要斜跳上高崖，之后几乎只有光柱，节奏全在“亮起/熄灭”的窗口上。
+     {76.0f, 70.0f, 76.0f}, {200.0f, 188.0f, 212.0f}, {385, 345, 305, 345, 385, 425}, 9,
+     StepsPlateau, static_cast<int>(std::size(StepsPlateau)), 1u << 7, false},
+    // 4 小心激光：开局要斜跳上高崖，之后穿插断桥和地刺，节奏全在“亮起/熄灭”的窗口上。
     {L"小心激光", L"斜跳高崖 / 错峰光栅", L"", 3,
      {80.0f, 74.0f, 80.0f}, {195.0f, 184.0f, 206.0f}, {380, 310, 350, 390, 430, 400}, 7,
-     StepsPillars, static_cast<int>(std::size(StepsPillars)), 0u, false},
+     StepsPillars, static_cast<int>(std::size(StepsPillars)), 1u << 9, false},
     // 5 终章：瘫坐眩晕：开局是全作最远的平断口，之后平台加宽成竞技场，结尾可选挑战 BOSS。
     {L"终章：瘫坐眩晕", L"GPT 登场 / 焦糖王爵", L"", 4,
      {84.0f, 78.0f, 84.0f}, {190.0f, 180.0f, 200.0f}, {370, 340, 370, 410, 450, 410}, 11,
-     StepsArena, static_cast<int>(std::size(StepsArena)), 0u, false},
+     StepsArena, static_cast<int>(std::size(StepsArena)), 1u << 4, false},
     // 6 水平弹幕：开局斜跳下补一段，桥面连成一条，炮台按固定周期平射，考验贴地冲刺。
     {L"水平弹幕", L"斜跳落桥 / 长桥炮阵", L"", 3,
      {88.0f, 80.0f, 88.0f}, {185.0f, 176.0f, 195.0f}, {400, 372, 390, 418, 390, 362}, 8,
-     StepsLongBridge, static_cast<int>(std::size(StepsLongBridge)), 0u, false},
+     StepsLongBridge, static_cast<int>(std::size(StepsLongBridge)), 1u << 3, false},
     // 7 隐藏拳头：开局是竖井斜跳，之后平台收窄，主要靠地板里的拳头把角色弹过去。
     {L"隐藏拳头", L"竖井斜跳 / 拳台弹射", L"", 0,
      {90.0f, 82.0f, 90.0f}, {180.0f, 172.0f, 190.0f}, {330, 300, 330, 370, 410, 370}, 9,
-     StepsStairs, static_cast<int>(std::size(StepsStairs)), 0u, false},
-    // 8 伏击林径：开局一道宽断口，之后地面基本安全，威胁全部来自头顶的倒挂尖刺与预警落刺。
+     StepsStairs, static_cast<int>(std::size(StepsStairs)), 1u << 3, false},
+    // 8 伏击林径：开局一道宽断口，之后要同时留意脚下的断桥和头顶的落刺。
     {L"伏击林径", L"宽断口 / 头顶威胁", L"", 4,
      {92.0f, 84.0f, 92.0f}, {176.0f, 168.0f, 186.0f}, {420, 380, 340, 300, 340, 380}, 9,
-     StepsRidges, static_cast<int>(std::size(StepsRidges)), 0u, true},
+     StepsRidges, static_cast<int>(std::size(StepsRidges)), 1u << 7, true},
     // 9 霓虹回廊：开局是斜跳里最高的一段，之后窄柱走廊，锯轮与光柱交替把路线切开。
     {L"霓虹回廊", L"高斜跳 / 锯轮配光柱", L"", 1,
      {94.0f, 86.0f, 94.0f}, {172.0f, 164.0f, 182.0f}, {340, 380, 340, 300, 340, 380}, 10,
      StepsHill, static_cast<int>(std::size(StepsHill)), 0u, false},
-    // 10 熔心终局：开局平断口，落差最大，先一路下探再爬回高处，中间夹着锯轮与平射炮台。
+    // 10 熔心终局：开局平断口，落差最大，先一路下探再爬回高处，拉开锯轮、炮台和巡逻队之间的距离。
     {L"熔心终局", L"Gemini 登场 / 绯梦雷君", L"", 2,
-     {96.0f, 88.0f, 96.0f}, {168.0f, 160.0f, 178.0f}, {470, 430, 390, 350, 390, 430}, 10,
+     {96.0f, 88.0f, 96.0f}, {168.0f, 160.0f, 178.0f}, {470, 430, 390, 350, 390, 430}, 15,
      StepsValley, static_cast<int>(std::size(StepsValley)), 0u, false},
     // 11 苍崖逐风：开局斜跳上崖，之后每块平台都比前一块高，一路向上攀崖，崖壁不断掉落尖刺。
     {L"苍崖逐风", L"Claude 登场 / 连续登高", L"躲开 Claude 的封禁图，别撞上她！被击杀将退回第 11 关。", 4,
@@ -453,7 +453,7 @@ void addBaseHazards(Level& level, int stage, int difficulty) {
         addSpikePair(level, 8, hazardOffset(level, 8, 0.55f));
         break;
     case 2:
-        // 敌人来袭：高台平原，宽平台容纳正面战斗，压力全部来自成排巡逻的敌人。
+        // 敌人来袭：高台平原，宽平台容纳正面战斗，断桥让玩家无法一直停在原处。
         addSpikePair(level, 4, hazardOffset(level, 4, 0.62f));
         addPatrol(level, 1, 55.0f);
         addPatrol(level, 3, hazardOffset(level, 3, 0.45f));
@@ -488,12 +488,13 @@ void addBaseHazards(Level& level, int stage, int difficulty) {
         addPatrol(level, 6, hazardOffset(level, 6, 0.4f));
         break;
     case 7:
-        // 伏击林径：两道山脊，地面基本安全，威胁全部来自头顶的倒挂尖刺与预警落刺。
+        // 伏击林径：两道山脊，在断桥前安排倒挂尖刺与预警落刺。
         addCeilingGroup(level, 2, 112.0f, 3);
         addCeilingGroup(level, 5, hazardOffset(level, 5, 0.55f), 3);
         addFallingSpike(level, 4, hazardOffset(level, 4, 0.4f));
         addFallingSpike(level, 6, hazardOffset(level, 6, 0.45f));
         addPatrol(level, 8, hazardOffset(level, 8, 0.45f));
+        addLaser(level, 9, hazardOffset(level, 9, 0.55f), 3.6f, 1.0f, 1.4f);
         break;
     case 8:
         // 霓虹回廊：中间一座小山，窄台上锯轮与光柱交替，先在起步区体会一次完整节奏。
@@ -501,11 +502,13 @@ void addBaseHazards(Level& level, int stage, int difficulty) {
         addSaw(level, 5, 30.0f, 30.0f, 1.6f);
         addLaser(level, 7, hazardOffset(level, 7, 0.35f), 3.8f, 0.9f, 1.6f);
         addSaw(level, 8, 24.0f, 32.0f, 1.3f);
+        addFist(level, 4, hazardOffset(level, 4, 0.65f));
+        addFallingSpike(level, 9, hazardOffset(level, 9, 0.55f));
         break;
     case 9:
         // 熔心终局：V 形深谷，落差最大，用锯轮与炮台填住谷底。
         addSaw(level, 4, 32.0f, 44.0f, 1.2f);
-        addCannon(level, 7, hazardOffset(level, 7, 0.6f), 3.0f);
+        addCannon(level, 8, hazardOffset(level, 8, 0.6f), 3.6f);
         addPatrol(level, 6, hazardOffset(level, 6, 0.45f));
         break;
     case 10:
@@ -551,7 +554,7 @@ void addBaseHazards(Level& level, int stage, int difficulty) {
     if (difficulty >= 5) addCeilingGroup(level, 3, hazardOffset(level, 3, 0.4f), 3);
 }
 
-// 扩展段机关：每关在这里只强化一种“机关语言”，并用不同的出现节奏把它讲完。
+// 扩展段机关：新机关优先演示，已学过的机关穿插在其他平台上。
 // difficulty 是 1~5 的难度档：第 4 档起在中段补光柱，第 5 档把光柱加密一倍。
 void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t first) {
     // 非 BOSS 关将终点门前强制安全区从 420 像素收紧至 180 像素，避免末段出现长距离无威胁真空；
@@ -577,33 +580,42 @@ void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t fir
             if (i % 3 == 1) addSpikePair(level, index, 90.0f);
             break;
         case 2:
-            // 敌人来袭：每段一名巡逻者，几乎没有机关，压力全部来自战斗。
-            if (!reserved) {
-                addPatrol(level, index, platform.w * 0.35f);
-                // 其余巡逻者由全关补位选到更空的平台。
-            }
+            // 敌人来袭：在巡逻战之间安排地刺，给玩家留出起跳距离。
+            if (i % 3 == 1) addSpikePair(level, index, platform.w * 0.55f);
+            else if (!reserved) addPatrol(level, index, platform.w * 0.35f);
             break;
         case 3:
             // 小心激光：每两段一束光柱，相位逐段推进，形成连续的光门节奏。
             if (i % 2 == 0) addLaser(level, index, platform.w * 0.5f, 3.4f, 1.0f, static_cast<float>(i) * 0.6f);
+            else if (i % 4 == 1) addSpikePair(level, index, platform.w * 0.55f);
             break;
         case 4:
-            // 终章：瘫坐眩晕：竞技场前留出躲避 GPT 弹幕的空间。
+            // 瘫坐眩晕：地刺与激光之间留一块缓冲台，便于躲开文字。
+            if (i % 4 == 0) addSpikePair(level, index, platform.w * 0.55f);
+            if (i % 4 == 2) addLaser(level, index, platform.w * 0.55f, 3.8f, 1.0f, i * 0.5f);
             break;
         case 5:
             // 水平弹幕：长桥上每隔一段架一门炮台，需要卡着炮击间隔冲刺。
             if (!reserved && i % 2 == 0) addCannon(level, index, platform.w - 44.0f, 2.6f);
             if (i % 3 == 1) addCeilingGroup(level, index, platform.w * 0.5f, 2);
+            if (i == 3) addLaser(level, index, platform.w * 0.55f, 3.6f, 1.0f, 1.2f);
+            if (i == 5) addSpikePair(level, index, platform.w * 0.55f);
             break;
         case 6:
             // 隐藏拳头：每两段埋一个拳头，踩中直接飞过下一段间距，落点靠空中修正。
             // 拳头必须避开落点（平台左端约 25~50 像素），否则玩家每次落地都会被弹飞。
             if (i % 2 == 0) addFist(level, index, std::max(84.0f, platform.w * 0.6f));
+            else if (i == 1) addSpikePair(level, index, platform.w * 0.55f);
+            else if (i == 3) addLaser(level, index, platform.w * 0.55f, 3.6f, 1.0f, 0.6f);
+            else if (i == 5) addCannon(level, index, platform.w - 44.0f, 3.0f);
             break;
         case 7:
-            // 伏击林径：倒挂尖刺与预警落刺交替，地面依旧干净。
+            // 伏击林径：头顶机关的空档穿插地面机关。
             if (i % 2 == 0) addCeilingGroup(level, index, platform.w * 0.4f, 3);
             if (i % 3 == 2) addFallingSpike(level, index, platform.w * 0.6f);
+            if (i == 1) addSpikePair(level, index, platform.w * 0.55f);
+            if (i == 3) addFist(level, index, platform.w * 0.6f);
+            if (i == 7) addCannon(level, index, platform.w - 44.0f, 3.0f);
             break;
         case 8:
             // 霓虹回廊：窄台上锯轮与光柱交替出现，站位必须精确。
@@ -611,9 +623,9 @@ void addCampaignHazards(Level& level, int stage, int difficulty, std::size_t fir
             else addSaw(level, index, platform.w * 0.5f, 26.0f, 1.7f);
             break;
         case 9:
-            // 熔心终局：下沉段用锯轮，爬升段用炮台，逼玩家边退边等冷却。
-            if (i % 2 == 0) addSaw(level, index, platform.w - 60.0f, 30.0f, 1.4f);
-            else if (!reserved) addCannon(level, index, platform.w - 44.0f, 3.0f);
+            // 熔心终局：锯轮和炮台隔开四块台面，后方留出调整落点和还击的空间。
+            if (i == 1) addSaw(level, index, platform.w - 60.0f, 30.0f, 1.4f);
+            if (i == 5) addCannon(level, index, platform.w - 44.0f, 3.6f);
             break;
         case 10:
             // 苍崖逐风：连续登高的崖壁上落刺不断，越往上越密。
@@ -720,15 +732,27 @@ auto mostIsolatedPlatform(const Level& level, const std::vector<std::size_t>& ca
         [&](auto a, auto b) { return spacing(a) < spacing(b); });
 }
 
+// 第十关每处锯轮或炮台都留出本台和下一台，补怪与旗帜迁移时同时避开。
+bool inRecoveryZone(const Level& level, std::size_t index) {
+    const float left = level.platforms[index - 1].x;
+    const float right = level.platforms[index].right();
+    for (const auto& saw : level.saws)
+        if (saw.originX >= left && saw.originX < right) return true;
+    for (const auto& cannon : level.cannons)
+        if (cannon.body.x >= left && cannon.body.x < right) return true;
+    return false;
+}
+
 // 数量兜底：沿主路中段向后均匀补足到目标怪物数。
 // 出生区与星羽支线回落平台（前 3 块平台）留出安全区，断桥不摆巡逻者；非 BOSS 关终点前安全区收紧至 180 像素。
-void ensureEnemyCount(Level& level, int target, const std::vector<FlagZone>& zones) {
+void ensureEnemyCount(Level& level, int stage, int target, const std::vector<FlagZone>& zones) {
     if (static_cast<int>(level.enemies.size()) >= target) return;
     const float goalSafeMargin = level.boss ? 420.0f : 180.0f;
     std::vector<std::size_t> candidates;
     for (std::size_t index = 3; index + 1 < level.platforms.size(); ++index) {
         if (isFragileIndex(level, index)) continue;
         const Rect& platform = level.platforms[index];
+        if (stage == 9 && inRecoveryZone(level, index)) continue;
         if (platform.w < 96.0f) continue;
         if (platform.x < level.spawnX + 300.0f) continue;
         if (platform.right() > level.goal.x - goalSafeMargin) continue;
@@ -1273,7 +1297,9 @@ Level Level::campaign(int index) {
     result.fallingSpikeGroundTrigger = spec.groundTrigger;
     // 难度档与怪物目标都由关卡序号推出：难度 1~5（选关页显示），第三关起怪物 6~12 只，逐关递增。
     const int difficulty = levelDifficulty(stage);
-    const int enemyTarget = stage < 2 ? 0 : 6 + (stage * 6) / 14;
+    int enemyTarget = stage < 2 ? 0 : 6 + (stage * 6) / 14;
+    // 第三关原有十名 Grok，地刺占用的巡逻位置由补怪逻辑重新分配。
+    if (stage == 2) enemyTarget = 10;
     // 第二步：套用身份卡（起伏、宽窄、断桥），再铺高路与扩展段。
     // 顺序不能换：宽度会影响扩展段的起点，断桥要在挑旗帜之前确定。
     buildBaseLayout(result, spec);
@@ -1304,7 +1330,7 @@ Level Level::campaign(int index) {
     addCampaignHazards(result, stage, difficulty, baseCount);
     // 先预留两块可放旗帜的落脚台，补怪后再根据最终危险分重新选旗。
     placeCampaignCheckpoints(result);
-    ensureEnemyCount(result, enemyTarget, checkpointZones(result));
+    ensureEnemyCount(result, stage, enemyTarget, checkpointZones(result));
     for (auto& enemy : result.enemies) enemy.avatar = rollStageAvatar(stage);
     result.limitPlatformHazards(stage);
     sanitizeFragile(result);
@@ -1328,7 +1354,7 @@ Level Level::campaign(int index) {
         [&](const HorizontalCannon& c) { return !safeForFlags(zones, c); }), result.cannons.end());
     const auto kept = result.enemies.size();
     const int target = std::max(enemyTarget + (result.banStorm ? 1 : 0), static_cast<int>(kept + displaced.size()));
-    ensureEnemyCount(result, target, zones);
+    ensureEnemyCount(result, stage, target, zones);
     for (std::size_t i = kept; i < result.enemies.size(); ++i) {
         result.enemies[i].avatar = i - kept < displaced.size() ? displaced[i - kept] : rollStageAvatar(stage);
     }
