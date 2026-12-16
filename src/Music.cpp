@@ -1,5 +1,6 @@
-// 《云端启程》：两段冒险主题、转入小调的桥段、最后回到主旋律，循环播放。
+// 《云端启程》和《逆风决战》共用芯片音色、鼓组与混音，各自使用独立的速度和乐谱。
 #include "Music.h"
+#include "World.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -54,17 +55,61 @@ constexpr Measure score[]{
     {33, false, {69, -1, 73, 76, 69, -1, 64, 61}}
 };
 
-enum class Voice { Lead, Bass, Arpeggio };
+// 《逆风决战》：150 BPM，D 小调。主奏从《云端启程》的上行三音变奏而来。
+// 开头直接给出战斗动机，短时间击败首领也能听到完整的第一句。
+constexpr int BossStep = MusicRate * 60 / 150 / 4;
+constexpr Measure bossScore[]{
+    // A：短促的号角与半音下行，A 大三和弦的升 C 把旋律引回 D。
+    {38, true,  {62, 65, 69, 62, 74, -1, 73, 69}},
+    {38, true,  {74, 69, 65, 64, 62,  0, 62, 64}},
+    {34, false, {65, 70, 74, 65, 77, -1, 76, 74}},
+    {33, false, {73, -1, 69, 64, 61, 64, 69, 73}},
+    {38, true,  {74, 69, 77, 74, 81, -1, 79, 77}},
+    {36, false, {76, 72, 79, -1, 76, 72, 67, 64}},
+    {34, false, {65, -1, 70, 74, 77, 76, 74, 70}},
+    {33, false, {69,  0, 69, 70, 69, 67, 65, 64}},
+    // B：把长音交给高声部，低音持续追赶，末尾用滚奏收束。
+    {31, true,  {67, -1, 70, 74, 79, -1, 77, 74}},
+    {38, true,  {77, -1, 76, 74, 69, 65, 69, 74}},
+    {39, false, {75, -1, 79, 82, 79, -1, 75, 70}},
+    {33, false, {73, -1, -1, 69, 64, 67, 69, 73}},
+    {34, false, {74, 77, 82, -1, 81, 77, 74, 70}},
+    {36, false, {72, 76, 79, -1, 77, 76, 72, 67}},
+    {38, true,  {69, 74, 77, 76, 74, 69, 65, 62}},
+    {33, false, {61, -1, 64, 67, 69, -1,  0,  0}},
+    // 间奏：前四小节鼓点减半，后四小节逐层加回琶音与军鼓。
+    {34, false, {58, -1, -1, 62, 65, -1,  0, 69}},
+    {36, false, {67, -1, -1, 64, 60, -1,  0, 64}},
+    {38, true,  {65, -1, 69, -1, 74, -1, -1, 72}},
+    {38, true,  {69, -1, -1, -1,  0, 65, 64, 62}},
+    {31, true,  {67, 70, 74, -1, 70, 74, 79, -1}},
+    {34, false, {70, 74, 77, -1, 74, 77, 82, -1}},
+    {39, false, {79, 75, 70, 67, 63, 67, 70, 75}},
+    {33, false, {76, 73, 69, 64, 69, 73, 76, 81}},
+    // 再现：八度抬高，最后两拍留出休止，让循环首拍重新落在低音 D。
+    {38, true,  {74, 77, 81, 74, 86, -1, 85, 81}},
+    {38, true,  {86, 81, 77, 76, 74,  0, 74, 76}},
+    {34, false, {77, 74, 70, 65, 70, 74, 77, 82}},
+    {33, false, {81, 76, 73, 69, 64, 69, 73, 76}},
+    {31, true,  {79, -1, 77, 74, 70, 74, 77, 79}},
+    {38, true,  {81, -1, 77, 74, 69, -1, 65, 69}},
+    {39, false, {70, 67, 63, 67, 75, 74, 70, 67}},
+    {33, false, {69, 73, 76, 81, 69,  0, 64, 61}}
+};
+
+enum class Voice { Lead, Bass, Arpeggio, Pulse };
 
 // 方波主奏、窄脉冲琶音、阶梯三角波低音。音头和音尾稍作淡化，减少爆音。
-void note(std::vector<float>& mix, int start, int length, int pitch, Voice voice, float gain) {
+void note(std::vector<float>& mix, int start, int length, int pitch, Voice voice, float gain, int stepSize = Step) {
     const double frequency = 440.0 * std::pow(2.0, (pitch - 69) / 12.0);
-    const int count = length * Step - Step / 5;
+    const int count = length * stepSize - stepSize / 5;
     double phase = 0;
     for (int i = 0; i < count; ++i) {
         phase += frequency / MusicRate;
         if (phase >= 1) phase -= 1;
         float wave = phase < 0.5 ? 1.0f : -1.0f;
+        // 战斗主奏用 3/8 占空比的脉冲波，正负电平保持平均值为零。
+        if (voice == Voice::Pulse) wave = phase < 0.375 ? 1.0f : -0.6f;
         if (voice == Voice::Arpeggio) wave = phase < 0.25 ? 1.0f : -1.0f / 3;
         if (voice == Voice::Bass) {
             int level = static_cast<int>(phase * 32);
@@ -77,14 +122,11 @@ void note(std::vector<float>& mix, int start, int length, int pitch, Voice voice
 }
 
 // 短促的降调底鼓配噪声军鼓和踩镲。噪声使用自己的种子，不影响关卡随机数。
-void drums(std::vector<float>& mix, int start, int step, bool fill, std::uint32_t& seed) {
-    bool kick = step == 0 || step == 8 || step == 11;
-    bool snare = step == 4 || step == 12 || (fill && step >= 14);
-    if (!kick && !snare && step % 2 != 0) return;
+void drumHit(std::vector<float>& mix, int start, int stepSize, bool kick, bool snare, std::uint32_t& seed) {
     double phase = 0;
     float lastNoise = 0;
-    for (int i = 0; i < Step; ++i) {
-        float decay = 1.0f - static_cast<float>(i) / Step;
+    for (int i = 0; i < stepSize; ++i) {
+        float decay = 1.0f - static_cast<float>(i) / stepSize;
         float sound = 0;
         if (kick) {
             phase += 6.2831853 * (55 + 115 * decay * decay * decay) / MusicRate;
@@ -98,6 +140,30 @@ void drums(std::vector<float>& mix, int start, int step, bool fill, std::uint32_
         mix[start + i] += sound;
     }
 }
+
+// 两首曲子采用相同的量化与淡入，循环首尾都落在零电平。
+std::vector<std::int16_t> finishMusic(const std::vector<float>& mix) {
+    // 保留 8 位台阶音色，平滑高频后交给 16 位播放设备，给跳跃等音效留出余量。
+    std::vector<std::int16_t> pcm(mix.size());
+    float smooth = 0;
+    for (std::size_t i = 0; i < mix.size(); ++i) {
+        float sample = std::round(mix[i] * 127) / 127;
+        smooth += 0.55f * (sample - smooth);
+        // 循环起点做约 1 毫秒淡入，避免首个鼓点从非零振幅开始。
+        if (i < 24) smooth *= static_cast<float>(i) / 24;
+        pcm[i] = static_cast<std::int16_t>(std::clamp(smooth, -1.0f, 1.0f) * 24576);
+    }
+    return pcm;
+}
+}
+
+MusicTheme sceneMusic(const World& world, bool inGame, MusicTheme previous) {
+    if (!inGame || world.dead || world.won || !world.level.boss || world.bossHealth <= 0)
+        return MusicTheme::Adventure;
+    // 登场跟随血条，后退超过警戒线 64 像素才切回，避免来回走位时反复重播开头。
+    if (world.bossActive() || (previous == MusicTheme::Boss && world.player.body.x > world.bossTriggerX() - 64))
+        return MusicTheme::Boss;
+    return MusicTheme::Adventure;
 }
 
 std::vector<std::int16_t> synthesizeAdventureMusic() {
@@ -124,19 +190,60 @@ std::vector<std::int16_t> synthesizeAdventureMusic() {
                 int pitch = m.bass + (step % 4 == 2 ? 12 : step == 8 ? 7 : 0);
                 note(mix, at, quiet ? 4 : 2, pitch, Voice::Bass, 0.14f);
             }
-            if (!quiet || step % 8 == 0) drums(mix, at, step, bar % 8 == 7, seed);
+            bool kick = step == 0 || step == 8 || step == 11;
+            bool snare = step == 4 || step == 12 || (bar % 8 == 7 && step >= 14);
+            if ((!quiet || step % 8 == 0) && (kick || snare || step % 2 == 0))
+                drumHit(mix, at, Step, kick, snare, seed);
         }
     }
-    // 保留 8 位台阶音色，平滑高频后交给 16 位播放设备，给跳跃等音效留出余量。
-    std::vector<std::int16_t> pcm(mix.size());
-    float smooth = 0;
-    for (std::size_t i = 0; i < mix.size(); ++i) {
-        float sample = std::round(mix[i] * 127) / 127;
-        smooth += 0.55f * (sample - smooth);
-        // 循环起点做约 1 毫秒淡入，避免首个鼓点从非零振幅开始。
-        if (i < 24) smooth *= static_cast<float>(i) / 24;
-        pcm[i] = static_cast<std::int16_t>(std::clamp(smooth, -1.0f, 1.0f) * 24576);
+    return finishMusic(mix);
+}
+
+std::vector<std::int16_t> synthesizeBossMusic() {
+    constexpr int barSize = BossStep * 16;
+    std::vector<float> mix(std::size(bossScore) * barSize);
+    std::uint32_t seed = 150;
+    for (int bar = 0; bar < static_cast<int>(std::size(bossScore)); ++bar) {
+        const Measure& m = bossScore[bar];
+        const int start = bar * barSize;
+        const bool bridge = bar >= 16 && bar < 20;
+        const bool fill = bar % 8 == 7;
+
+        // 首尾主题把第二个音推迟一格，让主奏咬住低音的切分节奏。
+        int onset[]{0, 2, 4, 6, 8, 10, 12, 14, 16};
+        if (bar < 8 || bar >= 24) onset[1] = 3;
+        for (int i = 0; i < 8; ++i) {
+            if (m.melody[i] <= 0) continue;
+            int end = i + 1;
+            while (end < 8 && m.melody[end] == -1) ++end;
+            int length = onset[end] - onset[i];
+            int at = start + onset[i] * BossStep;
+            note(mix, at, length, m.melody[i], Voice::Pulse, bridge ? 0.095f : 0.125f, BossStep);
+            // 长音下方补低八度，在高音再现段加厚主奏。
+            if (length >= 4 || bar >= 24)
+                note(mix, at, length, m.melody[i] - 12, Voice::Lead, 0.034f, BossStep);
+        }
+
+        // 三角波低音按 3+3+2 分组，琶音在空隙中回答。间奏减少一半鼓点。
+        const int third = m.minor ? 3 : 4;
+        const int chord[]{0, 7, third, 12, 7, third, 12, 7};
+        for (int step = 0; step < 16; ++step) {
+            const int at = start + step * BossStep;
+            const int beat = step % 8;
+            if (beat == 0 || (!bridge && (beat == 3 || beat == 6))) {
+                int pitch = m.bass + (beat == 3 ? 12 : beat == 6 ? 7 : 0);
+                note(mix, at, bridge ? 7 : 2, pitch, Voice::Bass, 0.17f, BossStep);
+            }
+            if (step % 2 == 1 || (!bridge && bar >= 20 && step % 4 == 2)) {
+                int offset = chord[(step / 2 + (step % 2 == 0 ? 3 : 0)) % 8];
+                note(mix, at, 1, m.bass + 24 + offset, Voice::Arpeggio, 0.059f, BossStep);
+            }
+            if (bridge && step % 4 != 0) continue;
+            bool kick = beat == 0 || (!bridge && (beat == 3 || step == 6));
+            bool snare = bridge ? step == 8 : (beat == 4 || (fill && step >= 13));
+            drumHit(mix, at, BossStep, kick, snare, seed);
+        }
     }
-    return pcm;
+    return finishMusic(mix);
 }
 }

@@ -215,6 +215,11 @@ public:
     float bossAttackTime = 0;  // 攻击姿态剩余秒数
     float lightningX = 0;      // 落雷预警后锁定位置，不再跟随玩家
     float bossInterval = 2.0f;  // 每轮结束再调速，保证预警不会被半血切换跳过
+    // 首领行动、血条和战斗音乐共用警戒线。冲撞时本体会移动，所以用终点定位。
+    float bossTriggerX() const { return level.goal.x + 40 - 385; }
+    bool bossActive() const {
+        return level.boss && bossHealth > 0 && (player.body.x > bossTriggerX() || bossAttackTime > 0);
+    }
     bool bossCharging() const { return bossTimer >= bossInterval - 0.6f; }
     Rect lightningArea() const { return {lightningX - 16, 112, 32, level.bossBody.bottom() - 112}; }
     std::vector<Projectile> projectiles;

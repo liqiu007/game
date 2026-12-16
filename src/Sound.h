@@ -13,18 +13,32 @@ class Sound {
     bool effectsEnabled = true;
     bool musicEnabled = false;
     // 系统异步读取采样和缓冲头，播放期间这两个对象不能移动或释放。
-    std::vector<std::int16_t> track;
+    std::vector<std::int16_t> adventure, boss;
+    MusicTheme current = MusicTheme::Adventure;
     HWAVEOUT device = nullptr;
     WAVEHDR buffer{};
 
-    // 首次开启时合成整首曲子，由声卡循环同一个缓冲区，不依赖游戏帧率。
+    // 首次播放时准备好两首曲子，进入战斗时复用设备，避免临场合成拖慢游戏。
     bool startMusic() {
-        if (track.empty()) track = synthesizeAdventureMusic();
-        WAVEFORMATEX format{WAVE_FORMAT_PCM, 1, MusicRate, MusicRate * 2, 2, 16, 0};
-        if (waveOutOpen(&device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
-            device = nullptr;
-            return false;
+        if (adventure.empty()) {
+            adventure = synthesizeAdventureMusic();
+            boss = synthesizeBossMusic();
         }
+        if (!device) {
+            WAVEFORMATEX format{WAVE_FORMAT_PCM, 1, MusicRate, MusicRate * 2, 2, 16, 0};
+            if (waveOutOpen(&device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+                device = nullptr;
+                return false;
+            }
+        } else {
+            // 换曲前先收回旧缓冲，系统不再使用它之后才能改写缓冲头。
+            if (waveOutReset(device) != MMSYSERR_NOERROR ||
+                waveOutUnprepareHeader(device, &buffer, sizeof(buffer)) != MMSYSERR_NOERROR) {
+                closeMusic();
+                return false;
+            }
+        }
+        auto& track = current == MusicTheme::Boss ? boss : adventure;
         buffer = {};
         buffer.lpData = reinterpret_cast<LPSTR>(track.data());
         buffer.dwBufferLength = static_cast<DWORD>(track.size() * sizeof(track[0]));
@@ -55,8 +69,13 @@ public:
         PlaySoundW(nullptr, nullptr, 0);
     }
 
-    // 仅在开关或焦点变化时调用系统接口。重新开启后从刚才的位置继续。
-    bool setMusic(bool enabled) {
+    // 换曲从第一拍开始。同一首曲子只在开关或窗口焦点变化时暂停、续播。
+    bool setMusic(bool enabled, MusicTheme theme) {
+        if (enabled && theme != current) {
+            current = theme;
+            musicEnabled = true;
+            return startMusic();
+        }
         if (enabled == musicEnabled) return !enabled || device != nullptr;
         musicEnabled = enabled;
         if (!device) return !enabled || startMusic();

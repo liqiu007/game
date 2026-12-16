@@ -17,9 +17,8 @@ bool laserActive(const Laser& laser, float elapsed) {
 // 首领共用同一套节奏：待机 → 预警 0.6 秒 → 攻击。半血后从下一轮开始加速。
 static void updateBoss(World& w, float dt) {
     Rect& boss = w.level.bossBody;
-    if (!w.level.boss || w.bossHealth <= 0) return;
+    if (!w.bossActive()) return;
     const float homeX = w.level.goal.x + 40;
-    if (w.player.body.x <= homeX - 385 && w.bossAttackTime <= 0) return;
 
     const BossKind kind = w.level.bossKind;
     w.bossAttackTime = std::max(0.0f, w.bossAttackTime - dt);

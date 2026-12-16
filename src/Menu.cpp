@@ -424,8 +424,8 @@ void Menu::render() const {
     std::wstring caption = endless ? L"持续生成 / 距离与积分挑战" : info.tagline;
     const bool audioRow = page == Page::Settings && (selected == 4 || selected == 5);
     if (audioRow) {
-        heading = selected == 4 ? L"云端启程" : L"游戏音效";
-        caption = selected == 4 ? L"8-bit 冒险主题曲  ·  126 BPM" : L"跳跃、死亡和菜单反馈";
+        heading = selected == 4 ? L"8-bit 原声" : L"游戏音效";
+        caption = selected == 4 ? L"冒险《云端启程》  ·  首领《逆风决战》" : L"跳跃、死亡和菜单反馈";
     } else if (wardrobe) {
         heading = L"DeepSeek 娘";
         caption = paletteDisplayName(palette);

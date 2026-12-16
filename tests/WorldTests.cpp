@@ -65,16 +65,51 @@ int runSelfTests() {
                 "Sound envelope must start/end at silence");
         }
 
-        // 音乐不依赖设备即可测试。检查整曲长度、循环衔接、音量和各小节发声。
-        const auto music = synthesizeAdventureMusic();
-        constexpr int barSamples = MusicRate * 60 / 126 * 4;
-        check(music.size() == 32 * barSamples && music.front() == 0 && music.back() == 0,
-              "Music loop length or boundary mismatch");
-        for (int bar = 0; bar < 32; ++bar) {
-            int peak = 0;
-            for (int i = 0; i < barSamples; ++i)
-                peak = std::max(peak, std::abs(static_cast<int>(music[bar * barSamples + i])));
-            check(peak > 2000 && peak < 16000, "Music bar is silent or too loud");
+        // 音乐不依赖设备即可测试。检查两首曲子的长度、循环衔接和各小节的音量。
+        const auto checkTrack = [](const std::vector<std::int16_t>& music, int bpm) {
+            const int barSamples = MusicRate * 60 / bpm * 4;
+            check(music.size() == static_cast<std::size_t>(32 * barSamples) &&
+                  music.front() == 0 && music.back() == 0, "Music loop length or boundary mismatch");
+            for (int bar = 0; bar < 32; ++bar) {
+                int peak = 0;
+                for (int i = 0; i < barSamples; ++i)
+                    peak = std::max(peak, std::abs(static_cast<int>(music[bar * barSamples + i])));
+                check(peak > 2000 && peak < 16000, "Music bar is silent or too loud");
+            }
+        };
+        checkTrack(synthesizeAdventureMusic(), 126);
+        checkTrack(synthesizeBossMusic(), 150);
+
+        // 三场首领战和隐藏战共用登场判定。后退一小步、局内购物都不重播前奏。
+        const auto adventure = MusicTheme::Adventure;
+        const auto battle = MusicTheme::Boss;
+        World concert;
+        for (BossKind kind : {BossKind::Pudding, BossKind::Cloud, BossKind::Kraken, BossKind::Popcorn}) {
+            int chapter = kind == BossKind::Cloud ? 9 : kind == BossKind::Kraken ? 14 : 4;
+            concert.load(chapter, false, kind == BossKind::Popcorn);
+            check(concert.level.bossKind == kind, "Unexpected boss in music test");
+            check(sceneMusic(concert, true, adventure) == adventure, "Boss music started at spawn");
+            concert.player.body.x = concert.bossTriggerX() + 1;
+            check(sceneMusic(concert, true, adventure) == battle, "Boss entrance missed");
+            Menu shop;
+            shop.openPlayShop();
+            check(sceneMusic(concert, shop.inGame(), battle) == battle, "Shop interrupted fight");
+            shop.back();
+            shop.home();
+            check(sceneMusic(concert, shop.inGame(), battle) == adventure, "Boss track leaked into menu");
+            concert.player.body.x -= 10;
+            check(sceneMusic(concert, true, battle) == battle, "Boss music restarted at boundary");
+            concert.player.body.x -= 80;
+            check(sceneMusic(concert, true, battle) == adventure, "Boss music continued after retreat");
+            concert.player.body.x += 90;
+            concert.won = true;
+            check(sceneMusic(concert, true, battle) == adventure, "Victory did not end boss music");
+            concert.won = false;
+            concert.bossHealth = 0;
+            check(sceneMusic(concert, true, battle) == adventure, "Defeated boss still audible");
+            concert.bossHealth = 12;
+            concert.die(L"音乐测试");
+            check(sceneMusic(concert, true, battle) == adventure, "Death did not end boss music");
         }
 
         // 测试一：落地位置、第一次跳跃、二段跳、拒绝第三跳和落地补充次数。

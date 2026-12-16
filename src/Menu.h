@@ -65,6 +65,8 @@ public:
     MenuAction click(int x, int y);
     MenuAction activate();
     void openPlayShop();
+    // 局内商店暂时遮住关卡，保留战斗配乐。首页进入的商店仍使用冒险曲。
+    bool inGame() const { return page == Page::Playing || (page == Page::Shop && shopFromPlay); }
     void home();
     void back();
     // 绘制主页面、模式页、十五关选择页和设置页，不推进世界计时。

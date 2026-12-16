@@ -414,7 +414,7 @@ void drawCombatScene(const World& w) {
     }
     // 第三步：BOSS 显示身体与独立血条，生命归零后开放终点。
     // 进入竞技场后才显示血条，避免遮住前半段高路的落刺预警。
-    if (w.level.boss && w.bossHealth > 0 && (w.player.body.x > w.level.goal.x + 40 - 385 || w.bossAttackTime > 0))
+    if (w.bossActive())
         drawBoss(w, camera);
     // 炮口在发射前亮起，拳头只在踩踏后短暂伸出，平时仅显示地板接缝。
     for (const auto& cannon : w.level.cannons) {

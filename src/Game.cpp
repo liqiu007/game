@@ -115,8 +115,10 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     }
     sound.setEffects(!smokeTest && settings.audio.effects);
     // 切出窗口时只暂停播放，不改用户的开关。登录、菜单与游戏共用同一个播放位置。
+    MusicTheme theme = MusicTheme::Adventure;
     const auto syncMusic = [&](bool focused) {
-        settings.musicUnavailable = !sound.setMusic(!smokeTest && focused && settings.audio.music);
+        theme = sceneMusic(world, menu.inGame(), theme);
+        settings.musicUnavailable = !sound.setMusic(!smokeTest && focused && settings.audio.music, theme);
     };
     if (!smokeTest && !debugSession) {
         // 像素风冒险者名牌登录循环：所有绘制均在 960×640 逻辑画布上完成并按 viewport 等比缩放，
@@ -417,7 +419,6 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         const double frameTime = std::min(std::chrono::duration<double>(now - previous).count(), 0.1);
         previous = now;
         const bool focused = GetForegroundWindow() == window;
-        syncMusic(focused);
         // 无敌状态属于本次运行，不写入存档；每帧同步给规则层，换关后也保持。
         world.invincible = invincible;
         // 死亡退款：把已投入的移速/弹跳点数退回剩余点，属性条立即回到基础 10。
@@ -465,7 +466,6 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             }
             // 鼠标与键盘共用这条应用路径，仅在开关变化时保存。
             if (oldAudio.music != settings.audio.music || oldAudio.effects != settings.audio.effects) {
-                syncMusic(focused);
                 sound.setEffects(settings.audio.effects);
                 if (!oldAudio.effects && settings.audio.effects) sound.play(false);
                 if (!debugSession && !smokeTest) settings.audioSaveFailed = !settings.audio.save(audioPath);
@@ -639,6 +639,8 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         if (world.dead && menu.page == Page::Playing && (focused || smokeTest) && !paused)
             world.deathBurst.update(static_cast<float>(frameTime));
         std::copy(std::begin(keys), std::end(keys), std::begin(previousKeys));
+        // 先处理本帧的移动、击败首领和结算，再与画面同步切换曲目。
+        syncMusic(focused);
         // 第九步：按页面绘制；切出窗口的提示只显示在进行中的游戏画面。
         // 窗口设置生效时重建实际窗口，菜单、世界和当前设置仍保存在内存中。
         // 显示预览从全屏切换三种窗口档，再回到全屏，检查重建后的尺寸和样式。
