@@ -263,6 +263,47 @@ void runExtendedTests() {
     updateCombat(ranged,{},ranged.player,FixedStep);
     require(ranged.projectiles.size() == 1 && ranged.projectiles[0].kind == ShotKind::Ban && ranged.projectiles[0].vx > 0 && ranged.projectiles[0].vy > 0, "Claude ranged throw missing");
     require(ranged.projectiles[0].body.w == BanWidth && ranged.projectiles[0].body.h == BanHeight, "Ban image collision size mismatch");
+    // Claude 向低处投掷时，图的下沿会擦过脚下的平台。连续两轮都应看得见图片飞出。
+    World downhill;
+    downhill.level = Level{};
+    downhill.level.platforms = {{100, 350, 240, 24}, {720, 410, 180, 24}};
+    downhill.level.enemies = {{{200, 322, 26, 28}, 200, 200, 0, 1, true, 0}};
+    downhill.player.body = {800, 382, 24, 28};
+    for (int round = 0; round < 2; ++round) {
+        for (int tick = 0; tick < 479; ++tick) {
+            updateCombat(downhill, {}, downhill.player, FixedStep);
+            require(downhill.projectiles.empty(), "Claude fired before four seconds");
+        }
+        updateCombat(downhill, {}, downhill.player, FixedStep);
+        require(downhill.projectiles.size() == 1, "Claude lost the ban image on the launch platform");
+        downhill.projectiles.clear();
+    }
+    // 朝左投掷时，旁边较高的台阶也不能在出手帧吞掉整张图片。
+    World uphill;
+    uphill.level = Level{};
+    uphill.level.platforms = {{560, 350, 180, 24}, {300, 304, 180, 24}};
+    uphill.level.enemies = {{{600, 322, 26, 28}, 600, 600, 0, 1, true, 0, 4.0f}};
+    uphill.player.body = {100, 276, 24, 28};
+    for (int tick = 0; tick < 30; ++tick) updateCombat(uphill, {}, uphill.player, FixedStep);
+    require(uphill.projectiles.size() == 1 && uphill.projectiles.front().vx < 0,
+        "Adjacent platform erased the ban image at launch");
+    // 图心碰到实体台仍被挡住，换成已坍塌的断桥则继续飞行。
+    World cover;
+    cover.level = Level{};
+    cover.level.platforms = {{300, 250, 120, 24}};
+    cover.player.body = {700, 320, 24, 28};
+    const Projectile image{{200, 180, BanWidth, BanHeight}, 240, 0, 5, true, ShotKind::Ban};
+    cover.projectiles.push_back(image);
+    updateCombat(cover, {}, cover.player, FixedStep);
+    require(cover.projectiles.empty(), "Solid platform must block the ban image center");
+    cover.level.fragile.push_back({0, 0, true, true});
+    cover.projectiles.push_back(image);
+    updateCombat(cover, {}, cover.player, FixedStep);
+    require(cover.projectiles.size() == 1, "Collapsed bridge swallowed the ban image");
+    // 只有图片右下角擦到玩家也应命中，不能误把图心当成玩家受击范围。
+    cover.player.body = {440, 338, 24, 28};
+    updateCombat(cover, {}, cover.player, FixedStep);
+    require(cover.dead && cover.banPending, "Ban image corners must still hit the player");
     World ban; ban.level.enemies.clear(); ban.player.body = {50,200,24,28}; ban.hurtCooldown = 1;
     ban.projectiles.push_back({ban.player.body,0,0,2,true,ShotKind::Ban});
     updateCombat(ban, {}, ban.player, FixedStep);
@@ -582,6 +623,19 @@ void runExtendedTests() {
         if (storm.level.enemies[i].avatar == 0 && storm.level.enemies[i].body.x > storm.level.goal.x + 50.0f) { guardIndex = i; break; }
     require(guardIndex < storm.level.enemies.size(), "Final chapter must place Claude next to the boss at the level end");
     const Enemy guard = storm.level.enemies[guardIndex];
+    // 同一关的巡逻 Claude 不应继承守门者的高频连发。
+    World finalPatrol;
+    finalPatrol.level = Level{};
+    finalPatrol.level.banStorm = true;
+    finalPatrol.level.enemies.assign(1, guard);
+    finalPatrol.level.enemies[0].speed = 65;
+    finalPatrol.level.enemies[0].right += 60;
+    finalPatrol.player.body = {guard.body.x - 500, guard.body.y, 24, 28};
+    for (int tick = 0; tick < 479; ++tick) updateCombat(finalPatrol, {}, finalPatrol.player, FixedStep);
+    require(finalPatrol.projectiles.empty(), "Final patrol inherited the guard fire rate");
+    updateCombat(finalPatrol, {}, finalPatrol.player, FixedStep);
+    require(finalPatrol.projectiles.size() == 1 && finalPatrol.projectiles.front().kind == ShotKind::Ban,
+        "Final patrol did not fire at four seconds");
     storm.level.enemies.assign(1, guard);
     storm.player.body = {guard.body.x - 200.0f, guard.body.y, 24, 28};
     steps(storm, 60); require(storm.projectiles.empty(), "Final Claude must hold fire until its storm interval");

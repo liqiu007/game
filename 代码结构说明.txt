@@ -160,6 +160,8 @@ src/main.cpp / src/Game.cpp 里的 Preview：
 src/Combat.cpp
   - updateCombat()：坍塌平台、锯轮、激光、巡逻敌人、BOSS 弹幕、炮台、隐藏拳头。
   - avatar 0=Claude，从第 11 关出现。闯关被击杀后 Account::returnToChapterEleven 将解锁上限退回第 11 关，保留成绩和物品。
+    throwBan 从身前发射封禁图。巡逻者每 4 秒出手，终点固定守卫每 0.9 秒出手。
+    blockedByPlatform 只用封禁图中心 4×4 区域检查实体平台，玩家仍按 240×160 整图受击。
     1=GPT（射程内每 3 秒一发字符串弹幕，只眩晕 2 秒）、2=Grok（近战接触与斧击）、
     3=Gemini（第 10 关起替代 Grok，发射可击碎的正弦双星）。
   - 玩家射击：J 键每 0.22 秒一发，朝向跟随最后一次水平移动。

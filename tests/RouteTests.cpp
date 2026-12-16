@@ -88,7 +88,10 @@ int runRouteTests() {
         World start;
         start.load(run < 15 ? run : 9);
         // 同一张地图上再试更细的跳跃时机，不重新抽取敌人。
-        if (!findRoute(start, 20, 18) && !findRoute(start, 18, 65) && !findRoute(start, 24, 85)) ++failed;
+        if (findRoute(start, 20, 18) || findRoute(start, 18, 65) || findRoute(start, 24, 85)) continue;
+        // 终焉关守门封禁图横跨多个落点，再以八分之一秒为单位搜索起跳窗口，保留原怪物和伤害。
+        if (start.chapter == 14 && findRoute(start, 15, 85)) continue;
+        ++failed;
     }
     return failed == 0 ? 0 : 1;
 }

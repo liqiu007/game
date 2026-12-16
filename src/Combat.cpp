@@ -54,6 +54,30 @@ static void updateBoss(World& w, float dt) {
         w.hurt(L"你被绯梦雷君的落雷击中了");
 }
 
+// 封禁图的中心从 Claude 身前出发，避免整张图直接伸到相邻平台或玩家面前。
+static void throwBan(World& w, Enemy& enemy, int direction) {
+    const float dx = w.player.body.x - enemy.body.x;
+    const float dy = w.player.body.y - enemy.body.y;
+    const float length = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
+    const float startX = direction > 0 ? enemy.body.right() : enemy.body.x;
+    Rect image{startX - BanWidth / 2, enemy.body.bottom() - BanHeight, BanWidth, BanHeight};
+    w.projectiles.push_back({image, dx / length * 240, dy / length * 240, 5, true, ShotKind::Ban});
+    enemy.axeFlash = 0.35f;
+}
+
+// 大图的边角容易擦到脚下或邻台。地形只挡住图心，玩家碰到整张图的任何位置仍会中招。
+static bool blockedByPlatform(const World& w, const Projectile& shot) {
+    if (shot.kind == ShotKind::Normal) return false;
+    Rect probe = shot.body;
+    if (shot.kind == ShotKind::Ban) {
+        probe = {shot.body.x + shot.body.w / 2 - 2, shot.body.y + shot.body.h / 2 - 2, 4, 4};
+    }
+    for (std::size_t i = 0; i < w.level.platforms.size(); ++i) {
+        if (overlaps(probe, w.level.platforms[i]) && w.platformSolid(i)) return true;
+    }
+    return false;
+}
+
 bool updateCombat(World& w, const Input& input, const Player& before, float dt) {
     // 第一步：踩过的断桥持续倒计时，离开桥面也不会取消坍塌。
     for (auto& f : w.level.fragile) {
@@ -122,35 +146,24 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
                         direction * GeminiStarSpeed, 0, 5.0f, true, ShotKind::Star, L"", color, volley, centerY});
                 }
             }
+        } else if (rangedBan) {
+            // 终焉关只有固定站位的守门 Claude 连发，沿路巡逻者仍按普通间隔投掷。
+            const bool guard = w.level.banStorm && enemy.speed == 0 && enemy.left == enemy.right;
+            const float interval = guard ? 0.9f : 4.0f;
+            // 浮点累加可能比 0.9 秒少几微秒。跨过间隔的零头留给下一轮。
+            if (enemy.attackTimer + 0.00001f < interval) continue;
+            enemy.attackTimer = std::max(0.0f, enemy.attackTimer - interval);
+            throwBan(w, enemy, direction);
         } else {
-            // GPT 在射程内每 3 秒出手一次，Claude 按是否守门使用自己的间隔。
-            const float interval = rangedBan ? (w.level.banStorm ? 0.9f : 4.0f) : 3.0f;
-            if (enemy.attackTimer < interval) continue;
+            // GPT 仍每 3 秒水平发射一次，文字按 36 号字宽估算碰撞盒。
+            if (enemy.attackTimer < 3.0f) continue;
             enemy.attackTimer = 0;
             static std::mt19937 rng(std::random_device{}());
-            // GPT 射出的是一段字符串文字，弹丸自带显示内容；Claude 仍然甩出封禁图片。
             static const std::wstring gptStrings[]{L"NS方程", L"局部光滑性猜想"};
-            std::wstring text;
-            ShotKind kind = ShotKind::Ban;
-            float width = static_cast<float>(BanWidth);
-            float height = static_cast<float>(BanHeight);
-            if (enemy.avatar != 0) {
-                text = gptStrings[std::uniform_int_distribution<int>(0,1)(rng)];
-                kind = ShotKind::Text;
-                // 文字按 36 号字宽估算碰撞盒子，与绘制出来的字形宽度基本一致。
-                width = static_cast<float>(text.size()) * 36.0f + 6.0f;
-                height = 40.0f;
-            }
-            // Claude 出手时瞄准玩家所在方向；投掷后沿固定方向飞行，可跳跃躲开。
-            // GPT 文字沿水平方向每秒移动 260 像素。
-            float vx = (enemy.avatar == 0 ? 130.0f : 260.0f) * direction, vy = 0, life = 4;
-            if (rangedBan) {
-                const float dy = w.player.body.y - enemy.body.y;
-                const float length = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
-                vx = dx / length * 240; vy = dy / length * 240; life = 5;
-                enemy.axeFlash = 0.35f;
-            }
-            w.projectiles.push_back({{direction > 0 ? enemy.body.right() : enemy.body.x - width, enemy.body.y - height + 28, width, height}, vx, vy, life, true, kind, text});
+            const auto& text = gptStrings[std::uniform_int_distribution<int>(0,1)(rng)];
+            const float width = static_cast<float>(text.size()) * 36.0f + 6.0f;
+            const float x = direction > 0 ? enemy.body.right() : enemy.body.x - width;
+            w.projectiles.push_back({{x, enemy.body.y - 12, width, 40}, direction * 260.0f, 0, 4, true, ShotKind::Text, text});
         }
     }
     // 第四步：J 可连续射击，朝向跟随最后一次水平移动；射击有冷却时间。
@@ -192,10 +205,7 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             shot.waveAge += dt;
             shot.body.y = shot.starY(shot.waveAge);
         }
-        // 大型武器弹幕碰到实体地形即消失，避免穿越整张地图封锁路线。
-        if (shot.kind != ShotKind::Normal) {
-            for (const auto& tile : w.level.platforms) if (overlaps(shot.body, tile)) { shot.life = 0; break; }
-        }
+        if (blockedByPlatform(w, shot)) shot.life = 0;
     }
     // 先用同一帧的位置结算拦截，再处理角色受击，避免结果取决于弹丸的插入顺序。
     for (auto& bullet : w.projectiles) {
