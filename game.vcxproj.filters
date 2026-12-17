@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- 虚拟文件夹只改变 VS 中的显示顺序，文件仍保留在 src 和 tests。 -->
+  <ItemGroup>
+    <Filter Include="01 程序入口与主循环">
+      <UniqueIdentifier>{61A12CCA-CA5B-45F1-A1EA-E0CEC1A3CEE5}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="02 玩家与世界">
+      <UniqueIdentifier>{91490672-6163-4DD0-AB6C-44AE517F8316}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="03 关卡与机关">
+      <UniqueIdentifier>{B065F168-9090-4B5A-9E95-AF37BAC3F3E8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="04 敌人与战斗">
+      <UniqueIdentifier>{C6B6ADCE-0F8F-4239-BD60-8B334DBCAE9F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="05 菜单与交互">
+      <UniqueIdentifier>{F62A8606-0310-4CAE-AC17-3C6323C18E13}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="06 账户与存档">
+      <UniqueIdentifier>{4098B2EF-1799-474B-AC1D-611504991A0C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="07 积分与星级">
+      <UniqueIdentifier>{EF4C85AC-E74A-4010-98D4-51BE08BC4A35}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="08 场景与角色绘制">
+      <UniqueIdentifier>{50F8BCF3-979C-4407-9EBE-4AA69B7DC378}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="09 音乐与反馈">
+      <UniqueIdentifier>{966410C1-0342-4C1E-87BB-8CBE0C51B3F9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="10 自动化测试">
+      <UniqueIdentifier>{2328AB83-0CDB-475A-99D9-D49F38222E6A}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\RetroUI.h">
+      <Filter>05 菜单与交互</Filter>
+    </ClInclude>
+    <ClInclude Include="src\AudioSettings.h">
+      <Filter>09 音乐与反馈</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Music.h">
+      <Filter>09 音乐与反馈</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Feedback.h">
+      <Filter>09 音乐与反馈</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Sound.h">
+      <Filter>09 音乐与反馈</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Account.h">
+      <Filter>06 账户与存档</Filter>
+    </ClInclude>
+    <ClInclude Include="src\World.h">
+      <Filter>02 玩家与世界</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Game.h">
+      <Filter>01 程序入口与主循环</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Controls.h">
+      <Filter>02 玩家与世界</Filter>
+    </ClInclude>
+    <ClInclude Include="src\DisplayLayout.h">
+      <Filter>01 程序入口与主循环</Filter>
+    </ClInclude>
+    <ClInclude Include="src\AdventureMechanics.h">
+      <Filter>03 关卡与机关</Filter>
+    </ClInclude>
+    <ClInclude Include="src\AiSprites.h">
+      <Filter>08 场景与角色绘制</Filter>
+    </ClInclude>
+    <ClInclude Include="src\GeminiSprites.h">
+      <Filter>08 场景与角色绘制</Filter>
+    </ClInclude>
+    <ClInclude Include="src\CharacterSprites.h">
+      <Filter>08 场景与角色绘制</Filter>
+    </ClInclude>
+    <ClInclude Include="src\CharacterRenderer.h">
+      <Filter>08 场景与角色绘制</Filter>
+    </ClInclude>
+    <ClInclude Include="src\StarSystem.h">
+      <Filter>07 积分与星级</Filter>
+    </ClInclude>
+    <ClInclude Include="src\system.h">
+      <Filter>07 积分与星级</Filter>
+    </ClInclude>
+    <ClInclude Include="src\SpikeActivity.h">
+      <Filter>03 关卡与机关</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Menu.h">
+      <Filter>05 菜单与交互</Filter>
+    </ClInclude>
+    <ClInclude Include="src\SpecialTraps.h">
+      <Filter>03 关卡与机关</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Combat.h">
+      <Filter>04 敌人与战斗</Filter>
+    </ClInclude>
+    <ClInclude Include="src\SceneRenderer.h">
+      <Filter>08 场景与角色绘制</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\RetroUI.cpp">
+      <Filter>05 菜单与交互</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Music.cpp">
+      <Filter>09 音乐与反馈</Filter>
+    </ClCompile>
+    <ClCompile Include="src\PlayerSystem.cpp">
+      <Filter>06 账户与存档</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AdventureMechanics.cpp">
+      <Filter>03 关卡与机关</Filter>
+    </ClCompile>
+    <ClCompile Include="src\CharacterRenderer.cpp">
+      <Filter>08 场景与角色绘制</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\AdventureTests.cpp">
+      <Filter>10 自动化测试</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EconomyTests.cpp">
+      <Filter>10 自动化测试</Filter>
+    </ClCompile>
+    <ClCompile Include="src\StarSystem.cpp">
+      <Filter>07 积分与星级</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\StarTests.cpp">
+      <Filter>10 自动化测试</Filter>
+    </ClCompile>
+    <ClCompile Include="src\system.cpp">
+      <Filter>07 积分与星级</Filter>
+    </ClCompile>
+    <ClCompile Include="src\SpikeActivity.cpp">
+      <Filter>03 关卡与机关</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Menu.cpp">
+      <Filter>05 菜单与交互</Filter>
+    </ClCompile>
+    <ClCompile Include="src\SpecialTraps.cpp">
+      <Filter>03 关卡与机关</Filter>
+    </ClCompile>
+    <ClCompile Include="src\LevelDesign.cpp">
+      <Filter>03 关卡与机关</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Combat.cpp">
+      <Filter>04 敌人与战斗</Filter>
+    </ClCompile>
+    <ClCompile Include="src\SceneRenderer.cpp">
+      <Filter>08 场景与角色绘制</Filter>
+    </ClCompile>
+    <ClCompile Include="src\main.cpp">
+      <Filter>01 程序入口与主循环</Filter>
+    </ClCompile>
+    <ClCompile Include="src\World.cpp">
+      <Filter>02 玩家与世界</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Game.cpp">
+      <Filter>01 程序入口与主循环</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\WorldTests.cpp">
+      <Filter>10 自动化测试</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\ExtendedTests.cpp">
+      <Filter>10 自动化测试</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\RouteTests.cpp">
+      <Filter>10 自动化测试</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="src\Weapons.rc">
+      <Filter>08 场景与角色绘制</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="docs\小组代码阅读指南.md" />
+  </ItemGroup>
+</Project>

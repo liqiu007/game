@@ -72,6 +72,10 @@
     <ClCompile Include="tests\ExtendedTests.cpp" />
     <ClCompile Include="tests\RouteTests.cpp" />
   </ItemGroup>
+  <!-- 阅读指南在解决方案资源管理器中直接打开，不参与编译。 -->
+  <ItemGroup>
+    <None Include="docs\小组代码阅读指南.md" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
 

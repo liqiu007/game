@@ -4,6 +4,8 @@
 
 本版本结合组员的 [JubilWanna](https://github.com/Firefly26710773/JubilWanna) 优化角色、操作和地图：短跳/长跳、离边容错、跳跃缓冲，以及五条米饭高路。上游来源、适配范围和 MIT 许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
+**小组分工与代码阅读**　打开 [小组代码阅读指南](docs/小组代码阅读指南.md)，按任务查找负责的模块、首读文件和测试。Visual Studio 中展开 `game.sln` 下的 `game` 项目即可看到对应的 10 个分组。
+
 ## 启动
 
 1. Visual Studio 安装“使用 C++ 的桌面开发”和 Windows SDK，并按 [EasyX 官方说明](https://easyx.cn/setup) 安装图形库。
@@ -147,6 +149,8 @@ tests/WorldTests.cpp           物理、首关完整路线、菜单、积分、�
 tests/ExtendedTests.cpp        扩展关卡完整路线、BOSS 战、模式与无尽测试
 tests/AdventureTests.cpp       跳跃手感、机关状态与五条米饭完整探索/返回主线测试
 tests/EconomyTests.cpp         金币防刷、重生扣费、体力耗尽、随机边界与无尽状态保留
+tests/StarTests.cpp            星级条件、结算和 Claude 击杀后的进度回退
+tests/RouteTests.cpp           独立实战路线搜索（--route-test）
 src/PlayerSystem.cpp           昵称→存档、可写目录探测与迁移、原子写入
 src/Account.h                  账户数据（金币、解锁、最高星/分、存档状态）
 src/StarSystem.h / .cpp        星级条件、通关结算页、选关卡片星级
