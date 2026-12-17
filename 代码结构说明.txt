@@ -209,12 +209,12 @@ src/DisplayLayout.h
   - 3:2 逻辑画布在不同窗口比例下的居中换算，黑边不响应点击。
 
 src/Music.cpp / Music.h
-  - 《云端启程》和 BOSS 战曲《逆风决战》各有独立乐谱与速度，每小节 16 格，共用音色与混音。
-  - sceneMusic 根据 World::bossActive()、页面和结算状态选曲。后退时留出 64 像素，避免反复切换。
+  - 菜单曲《星屿来信》、冒险曲《云端启程》和首领关《逆风决战》各有独立乐谱与速度，每小节 16 格，共用混音。
+  - sceneMusic 先判断是否在局内，再按关卡类型选曲。首领关从开场到结算循环战斗曲，按 F 打开商店仍保留当前关卡曲目。
 
 src/Feedback.h / Sound.h
   - 短音效仍由 PlaySound 异步播放，背景音乐用 waveOut 独立循环，两者互不打断。
-  - 首次播放时合成并缓存两首音乐，换曲时复用播放设备。Game.cpp 在窗口失焦时暂停，恢复后续播。
+  - 首次播放时合成并缓存三首音乐，换曲时复用播放设备。Game.cpp 在窗口失焦时暂停，恢复后续播。
 
 src/AudioSettings.h
   - 背景音乐、游戏音效开关默认开启，单独保存到 %LOCALAPPDATA%\IWannaGame\audio.txt。

@@ -65,7 +65,7 @@ int runSelfTests() {
                 "Sound envelope must start/end at silence");
         }
 
-        // 音乐不依赖设备即可测试。检查两首曲子的长度、循环衔接和各小节的音量。
+        // 音乐不依赖设备即可测试。检查三首曲子的长度、循环衔接和各小节的音量。
         const auto checkTrack = [](const std::vector<std::int16_t>& music, int bpm) {
             const int barSamples = MusicRate * 60 / bpm * 4;
             check(music.size() == static_cast<std::size_t>(32 * barSamples) &&
@@ -77,40 +77,45 @@ int runSelfTests() {
                 check(peak > 2000 && peak < 16000, "Music bar is silent or too loud");
             }
         };
+        checkTrack(synthesizeMenuMusic(), 105);
         checkTrack(synthesizeAdventureMusic(), 126);
         checkTrack(synthesizeBossMusic(), 150);
 
-        // 三场首领战和隐藏战共用登场判定。后退一小步、局内购物都不重播前奏。
-        const auto adventure = MusicTheme::Adventure;
-        const auto battle = MusicTheme::Boss;
+        // 逐关从出生点检查到结算，进入局内商店和复活都应沿用本关的音乐。
         World concert;
-        for (BossKind kind : {BossKind::Pudding, BossKind::Cloud, BossKind::Kraken, BossKind::Popcorn}) {
-            int chapter = kind == BossKind::Cloud ? 9 : kind == BossKind::Kraken ? 14 : 4;
-            concert.load(chapter, false, kind == BossKind::Popcorn);
-            check(concert.level.bossKind == kind, "Unexpected boss in music test");
-            check(sceneMusic(concert, true, adventure) == adventure, "Boss music started at spawn");
-            concert.player.body.x = concert.bossTriggerX() + 1;
-            check(sceneMusic(concert, true, adventure) == battle, "Boss entrance missed");
-            Menu shop;
-            shop.openPlayShop();
-            check(sceneMusic(concert, shop.inGame(), battle) == battle, "Shop interrupted fight");
-            shop.back();
-            shop.home();
-            check(sceneMusic(concert, shop.inGame(), battle) == adventure, "Boss track leaked into menu");
-            concert.player.body.x -= 10;
-            check(sceneMusic(concert, true, battle) == battle, "Boss music restarted at boundary");
-            concert.player.body.x -= 80;
-            check(sceneMusic(concert, true, battle) == adventure, "Boss music continued after retreat");
-            concert.player.body.x += 90;
-            concert.won = true;
-            check(sceneMusic(concert, true, battle) == adventure, "Victory did not end boss music");
-            concert.won = false;
-            concert.bossHealth = 0;
-            check(sceneMusic(concert, true, battle) == adventure, "Defeated boss still audible");
-            concert.bossHealth = 12;
+        Menu musicMenu;
+        for (int number = 1; number <= 15; ++number) {
+            concert.load(number - 1, false);
+            const auto expected = number % 5 == 0 ? MusicTheme::Boss : MusicTheme::Adventure;
+            musicMenu.page = Page::Playing;
+            check(sceneMusic(concert, musicMenu.inGame()) == expected, "Wrong track at spawn");
+            musicMenu.openPlayShop();
+            check(sceneMusic(concert, musicMenu.inGame()) == expected, "Shop interrupted level music");
+            musicMenu.back();
             concert.die(L"音乐测试");
-            check(sceneMusic(concert, true, battle) == adventure, "Death did not end boss music");
+            check(sceneMusic(concert, musicMenu.inGame()) == expected, "Death changed level music");
+            check(concert.respawn(), "Music test could not respawn");
+            check(sceneMusic(concert, true) == expected, "Respawn changed level music");
+            if (concert.level.boss) {
+                concert.player.body.x = concert.bossTriggerX() + 1;
+                check(sceneMusic(concert, true) == expected, "Boss entrance changed music");
+                concert.bossHealth = 0;
+                check(sceneMusic(concert, true) == expected, "Boss defeat changed music");
+            }
+            concert.won = true;
+            check(sceneMusic(concert, true) == expected, "Victory changed level music");
         }
+
+        // 隐藏战也用战斗曲。返回各级菜单时，上一关的首领信息不能干扰选曲。
+        concert.load(4, false, true);
+        check(concert.level.bossKind == BossKind::Popcorn && sceneMusic(concert, true) == MusicTheme::Boss,
+            "Wrong hidden boss music");
+        for (Page page : {Page::Home, Page::Modes, Page::Levels, Page::Settings, Page::Skins, Page::Shop}) {
+            musicMenu.page = page;
+            check(sceneMusic(concert, musicMenu.inGame()) == MusicTheme::Menu, "Wrong menu music");
+        }
+        concert.load(0, true);
+        check(sceneMusic(concert, true) == MusicTheme::Adventure, "Wrong endless music");
 
         // 测试一：落地位置、第一次跳跃、二段跳、拒绝第三跳和落地补充次数。
         World w;

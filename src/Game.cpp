@@ -114,10 +114,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         }
     }
     sound.setEffects(!smokeTest && settings.audio.effects);
-    // 切出窗口时只暂停播放，不改用户的开关。登录、菜单与游戏共用同一个播放位置。
-    MusicTheme theme = MusicTheme::Adventure;
+    // 切出窗口时只暂停播放，不改用户的开关。同一场景内由播放器保持进度。
     const auto syncMusic = [&](bool focused) {
-        theme = sceneMusic(world, menu.inGame(), theme);
+        const MusicTheme theme = sceneMusic(world, menu.inGame());
         settings.musicUnavailable = !sound.setMusic(!smokeTest && focused && settings.audio.music, theme);
     };
     if (!smokeTest && !debugSession) {
@@ -639,7 +638,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         if (world.dead && menu.page == Page::Playing && (focused || smokeTest) && !paused)
             world.deathBurst.update(static_cast<float>(frameTime));
         std::copy(std::begin(keys), std::end(keys), std::begin(previousKeys));
-        // 先处理本帧的移动、击败首领和结算，再与画面同步切换曲目。
+        // 本帧的页面和关卡切换处理完毕后，再同步音乐。
         syncMusic(focused);
         // 第九步：按页面绘制；切出窗口的提示只显示在进行中的游戏画面。
         // 窗口设置生效时重建实际窗口，菜单、世界和当前设置仍保存在内存中。

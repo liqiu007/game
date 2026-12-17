@@ -13,14 +13,22 @@ class Sound {
     bool effectsEnabled = true;
     bool musicEnabled = false;
     // 系统异步读取采样和缓冲头，播放期间这两个对象不能移动或释放。
-    std::vector<std::int16_t> adventure, boss;
-    MusicTheme current = MusicTheme::Adventure;
+    std::vector<std::int16_t> menuTrack, adventure, boss;
+    MusicTheme current = MusicTheme::Menu;
     HWAVEOUT device = nullptr;
     WAVEHDR buffer{};
 
-    // 首次播放时准备好两首曲子，进入战斗时复用设备，避免临场合成拖慢游戏。
+    // 直接返回对应曲目的缓存，切歌时不用复制整段声音。
+    std::vector<std::int16_t>& currentTrack() {
+        if (current == MusicTheme::Menu) return menuTrack;
+        if (current == MusicTheme::Boss) return boss;
+        return adventure;
+    }
+
+    // 首次播放时准备好三首曲子，进关时复用设备，避免临场合成拖慢游戏。
     bool startMusic() {
-        if (adventure.empty()) {
+        if (menuTrack.empty()) {
+            menuTrack = synthesizeMenuMusic();
             adventure = synthesizeAdventureMusic();
             boss = synthesizeBossMusic();
         }
@@ -38,7 +46,7 @@ class Sound {
                 return false;
             }
         }
-        auto& track = current == MusicTheme::Boss ? boss : adventure;
+        auto& track = currentTrack();
         buffer = {};
         buffer.lpData = reinterpret_cast<LPSTR>(track.data());
         buffer.dwBufferLength = static_cast<DWORD>(track.size() * sizeof(track[0]));

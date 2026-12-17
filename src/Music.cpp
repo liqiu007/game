@@ -1,4 +1,4 @@
-// 《云端启程》和《逆风决战》共用芯片音色、鼓组与混音，各自使用独立的速度和乐谱。
+// 菜单、冒险和首领关共用芯片音色与混音，各自使用独立的速度和乐谱。
 #include "Music.h"
 #include "World.h"
 #include <algorithm>
@@ -97,7 +97,48 @@ constexpr Measure bossScore[]{
     {33, false, {69, 73, 76, 81, 69,  0, 64, 61}}
 };
 
-enum class Voice { Lead, Bass, Arpeggio, Pulse };
+// 《星屿来信》用 G 大调和较慢的 105 BPM，让菜单提示音能从旋律的空拍中透出来。
+constexpr int MenuStep = MusicRate * 60 / 105 / 4;
+constexpr Measure menuScore[]{
+    // 开头用四个下行音提问，下一句从低处轻轻回升。
+    {43, false, {74, -1, 71, 69, 67, -1,  0,  0}},
+    {38, false, { 0, 66, 69, -1, 74, -1,  0, 69}},
+    {40, true,  {71, -1, 67, 69, 71, -1, 74, -1}},
+    {35, true,  {66, -1, -1,  0,  0, 66, 67, 69}},
+    {36, false, {72, -1, 71, 67, 64, -1,  0, 67}},
+    {43, false, {71, -1, 69, 67, 62, -1,  0,  0}},
+    {33, true,  { 0, 64, 67, 69, 72, -1, 71, 69}},
+    {38, false, {69, -1, -1,  0, 66, -1,  0, 69}},
+    // 第二遍把句尾托高，加上短促的弱拍回应。
+    {43, false, {74, -1, 71, 69, 67, -1, 71, 74}},
+    {38, false, {78, -1, 76, 74, 69, -1,  0, 74}},
+    {40, true,  {76, -1, 74, 71, 67, -1, 69, 71}},
+    {35, true,  {74, -1, -1,  0,  0, 71, 69, 66}},
+    {36, false, {67, -1, 72, 76, 79, -1, 76, 72}},
+    {38, false, {78, -1, 74, 69, 66, -1,  0, 69}},
+    {43, false, {71, 69, 67, -1, 74, -1, 71, -1}},
+    {43, false, {67, -1, -1, -1,  0,  0, 66, 67}},
+    // 转入关系小调，拉长铃音，暂时收起高音伴奏。
+    {40, true,  {71, -1, -1,  0, 67, -1, 64, -1}},
+    {35, true,  {66, -1, -1,  0, 62, -1,  0, 66}},
+    {36, false, {67, -1, 71, -1, 72, -1, 71, 67}},
+    {43, false, {62, -1, -1, -1,  0, 62, 64, 67}},
+    {33, true,  {69, -1, 72, 71, 69, -1,  0, 64}},
+    {40, true,  {67, -1, 71, 74, 76, -1,  0, 71}},
+    {36, false, {72, -1, 76, 79, 76, -1, 72, 71}},
+    {38, false, {69, -1, -1,  0, 74, -1, 76, 78}},
+    // 高音回应主旋律，末尾的 D 和弦接回第一小节。
+    {43, false, {79, -1, 74, 71, 67, -1,  0, 71}},
+    {38, false, {78, -1, 74, 69, 66, -1,  0, 69}},
+    {40, true,  {76, -1, 74, 71, 67, -1, 71, 74}},
+    {35, true,  {71, -1, -1,  0,  0, 66, 67, 69}},
+    {36, false, {72, -1, 71, 67, 64, -1, 67, 72}},
+    {43, false, {71, -1, 74, -1, 79, -1, 74, 71}},
+    {33, true,  {69, -1, 67, 64, 69, -1, 72, 71}},
+    {38, false, {69, -1, -1,  0, 66, 69,  0,  0}}
+};
+
+enum class Voice { Lead, Bass, Arpeggio, Pulse, Bell };
 
 // 方波主奏、窄脉冲琶音、阶梯三角波低音。音头和音尾稍作淡化，减少爆音。
 void note(std::vector<float>& mix, int start, int length, int pitch, Voice voice, float gain, int stepSize = Step) {
@@ -111,13 +152,29 @@ void note(std::vector<float>& mix, int start, int length, int pitch, Voice voice
         // 战斗主奏用 3/8 占空比的脉冲波，正负电平保持平均值为零。
         if (voice == Voice::Pulse) wave = phase < 0.375 ? 1.0f : -0.6f;
         if (voice == Voice::Arpeggio) wave = phase < 0.25 ? 1.0f : -1.0f / 3;
-        if (voice == Voice::Bass) {
+        if (voice == Voice::Bass || voice == Voice::Bell) {
             int level = static_cast<int>(phase * 32);
             wave = (std::min(level, 31 - level) - 7.5f) / 7.5f;
+            // 铃音在三角波上叠一个很快消退的高八度方波。
+            if (voice == Voice::Bell) {
+                const float tail = 1.0f - static_cast<float>(i) / count;
+                const float octave = (level % 16 < 8) ? 1.0f : -1.0f;
+                wave = (wave * 0.76f + octave * 0.24f * tail) * (0.35f + 0.65f * tail);
+            }
         }
         float envelope = std::min(1.0f, i / 70.0f) * std::min(1.0f, (count - i) / 410.0f);
         if (voice != Voice::Bass) envelope *= 1.0f - 0.48f * i / count;
         mix[start + i] += wave * gain * envelope;
+    }
+}
+
+// 菜单和冒险曲每半拍读一次谱，连续的延音合并为一个音符。
+void playMelody(std::vector<float>& mix, int start, const Measure& m, Voice voice, float gain, int stepSize) {
+    for (int i = 0; i < 8; ++i) {
+        if (m.melody[i] <= 0) continue;
+        int end = i + 1;
+        while (end < 8 && m.melody[end] == -1) ++end;
+        note(mix, start + i * 2 * stepSize, (end - i) * 2, m.melody[i], voice, gain, stepSize);
     }
 }
 
@@ -141,7 +198,7 @@ void drumHit(std::vector<float>& mix, int start, int stepSize, bool kick, bool s
     }
 }
 
-// 两首曲子采用相同的量化与淡入，循环首尾都落在零电平。
+// 三首曲子采用相同的量化与淡入，循环首尾都落在零电平。
 std::vector<std::int16_t> finishMusic(const std::vector<float>& mix) {
     // 保留 8 位台阶音色，平滑高频后交给 16 位播放设备，给跳跃等音效留出余量。
     std::vector<std::int16_t> pcm(mix.size());
@@ -157,13 +214,38 @@ std::vector<std::int16_t> finishMusic(const std::vector<float>& mix) {
 }
 }
 
-MusicTheme sceneMusic(const World& world, bool inGame, MusicTheme previous) {
-    if (!inGame || world.dead || world.won || !world.level.boss || world.bossHealth <= 0)
-        return MusicTheme::Adventure;
-    // 登场跟随血条，后退超过警戒线 64 像素才切回，避免来回走位时反复重播开头。
-    if (world.bossActive() || (previous == MusicTheme::Boss && world.player.body.x > world.bossTriggerX() - 64))
-        return MusicTheme::Boss;
+MusicTheme sceneMusic(const World& world, bool inGame) {
+    // 菜单优先，避免离开关卡后残留的首领信息影响选曲。
+    if (!inGame) return MusicTheme::Menu;
+    // 从进关到离开都沿用关卡曲目，复活、击败首领或结算时不切歌。
+    if (!world.endless && world.level.boss) return MusicTheme::Boss;
     return MusicTheme::Adventure;
+}
+
+std::vector<std::int16_t> synthesizeMenuMusic() {
+    constexpr int barSize = MenuStep * 16;
+    std::vector<float> mix(std::size(menuScore) * barSize);
+    for (int bar = 0; bar < static_cast<int>(std::size(menuScore)); ++bar) {
+        const Measure& m = menuScore[bar];
+        const int start = bar * barSize;
+        playMelody(mix, start, m, Voice::Bell, 0.19f, MenuStep);
+
+        // 低音在第一、三拍交替奏出根音和五度，其余拍子留给轻柔的分解和弦。
+        note(mix, start, 6, m.bass, Voice::Bass, 0.11f, MenuStep);
+        note(mix, start + 8 * MenuStep, 5, m.bass + 7, Voice::Bass, 0.085f, MenuStep);
+        const int third = m.minor ? 3 : 4;
+        const int chord[]{7, 12, third + 12, 12};
+        for (int i = 0; i < 4; ++i) {
+            const int at = start + (2 + 4 * i) * MenuStep;
+            note(mix, at, 2, m.bass + 12 + chord[i], Voice::Arpeggio, 0.042f, MenuStep);
+        }
+        // 第二段和尾段各加一对短铃声，避开主旋律的起音。
+        if ((bar >= 8 && bar < 16) || bar >= 24) {
+            note(mix, start + 5 * MenuStep, 1, m.bass + 31, Voice::Bell, 0.064f, MenuStep);
+            note(mix, start + 13 * MenuStep, 1, m.bass + 24 + third, Voice::Bell, 0.064f, MenuStep);
+        }
+    }
+    return finishMusic(mix);
 }
 
 std::vector<std::int16_t> synthesizeAdventureMusic() {
@@ -173,13 +255,7 @@ std::vector<std::int16_t> synthesizeAdventureMusic() {
         const Measure& m = score[bar];
         const int start = bar * Bar;
         const bool quiet = bar >= 16 && bar < 20;
-        // 延音合并为一个音符，避免每半拍都重新起音。
-        for (int i = 0; i < 8; ++i) {
-            if (m.melody[i] <= 0) continue;
-            int beats = 1;
-            while (i + beats < 8 && m.melody[i + beats] == -1) ++beats;
-            note(mix, start + i * Step * 2, beats * 2, m.melody[i], Voice::Lead, quiet ? 0.077f : 0.095f);
-        }
+        playMelody(mix, start, m, Voice::Lead, quiet ? 0.077f : 0.095f, Step);
         // 三和弦在弱拍上下展开，低音在根音、五度与八度之间跳动。
         const int chord[]{0, m.minor ? 3 : 4, 7, 12, 7, m.minor ? 3 : 4, 7, 12};
         for (int step = 0; step < 16; ++step) {
