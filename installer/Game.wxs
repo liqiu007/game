@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- 保持 UpgradeCode 不变。新版本只提高三段版本号，Windows Installer 会识别旧版。 -->
+  <Package Name="极限试炼" Manufacturer="极限试炼开发组" Version="$(var.Version)"
+           Language="2052" Codepage="936" Scope="perUser" InstallerVersion="500"
+           UpgradeCode="2CB41486-0C98-4FE5-9EEE-E614417818BC">
+    <SummaryInformation Description="极限试炼 · Windows x64 安装程序" Codepage="936" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更高版本的极限试炼，请使用新版安装包。" />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="GameIcon" SourceFile="installer/game.ico" />
+    <Property Id="ARPPRODUCTICON" Value="GameIcon" />
+
+    <!-- 首次安装使用当前用户的程序目录。升级和修复时优先恢复上次选择的路径。 -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="极限试炼" />
+      </Directory>
+    </StandardDirectory>
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="LastInstallPath" Root="HKCU" Key="Software\LimitTrial\Installer"
+                      Name="Directory" Type="raw" />
+    </Property>
+
+    <Feature Id="Main" Title="极限试炼" Level="1">
+      <!-- 仅管理程序和说明文件，玩家档案、音频设置及备用 saves 目录均由游戏管理。 -->
+      <Component Id="GameFiles" Directory="INSTALLFOLDER" Guid="C8368FF4-A3B8-463A-A22B-6EAE29B3A74E">
+        <RegistryValue Root="HKCU" Key="Software\LimitTrial\Installer" Name="Directory"
+                       Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <File Id="GameExe" Source="bin/x64/Release/game.exe" />
+        <File Id="Readme" Source="README.md" />
+        <File Id="Notices" Source="THIRD_PARTY_NOTICES.md" />
+      </Component>
+      <Component Id="Shortcuts" Directory="INSTALLFOLDER" Guid="F1CB7995-63C4-4F69-8421-063B2D0B08C5">
+        <RegistryValue Root="HKCU" Key="Software\LimitTrial\Installer" Name="Shortcuts"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="GameDesktop" Directory="DesktopFolder" Name="极限试炼" Target="[#GameExe]"
+                  WorkingDirectory="INSTALLFOLDER" Icon="GameIcon" />
+        <Shortcut Id="GameStart" Directory="ProgramMenuFolder" Name="极限试炼" Target="[#GameExe]"
+                  WorkingDirectory="INSTALLFOLDER" Icon="GameIcon" />
+      </Component>
+    </Feature>
+
+    <!-- 欢迎页直接进入路径选择。第三方许可作为随附文件保留。 -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUIDialogBmp" Value="installer/cover.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="installer/banner.bmp" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="从桌面或开始菜单打开《极限试炼》。按 W 跳跃，A、D 移动，J 射击，Esc 返回菜单。" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="安装完成后启动极限试炼" />
+    <CustomAction Id="StartGame" FileRef="GameExe" ExeCommand="" Execute="immediate"
+                  Impersonate="yes" Return="asyncNoWait" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
+               Condition="NOT Installed AND NOT PATCH" Order="10" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg"
+               Condition="1" Order="10" />
+      <!-- 只在用户主动勾选并点击完成时启动，静默安装、修复和卸载不启动游戏。 -->
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="StartGame"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" Order="1" />
+    </UI>
+  </Package>
+</Wix>

@@ -1,5 +1,9 @@
-# 在已安装 Visual Studio C++ 与 EasyX 的 Windows 上构建、验证并打包。
-param([string]$EasyXRoot = '')
+﻿# 在已安装 Visual Studio C++ 与 EasyX 的 Windows 上构建、验证并打包。
+param(
+    [string]$EasyXRoot = '',
+    [switch]$WithMsi,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.0.0'
+)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -17,3 +21,7 @@ Copy-Item 'bin\x64\Release\game.exe' 'dist\game.exe' -Force
 Compress-Archive -Path 'dist\game.exe','README.md','THIRD_PARTY_NOTICES.md' -DestinationPath 'dist\game-windows-x64.zip' -Force
 Get-FileHash 'dist\game.exe' -Algorithm SHA256
 Write-Host '完成：dist\game.exe；分发包：dist\game-windows-x64.zip'
+# 免安装版始终保留，指定 -WithMsi 时再为同一份游戏生成安装向导。
+if ($WithMsi) {
+    & "$PSScriptRoot/installer/Build-Msi.ps1" -Version $Version
+}

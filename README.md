@@ -157,6 +157,22 @@ src/StarSystem.h / .cpp        星级条件、通关结算页、选关卡片星�
 代码结构说明.txt               全部模块的位置、职责与修改入口说明
 ```
 
+## 安装版和免安装版
+
+- **安装版**　双击 `极限试炼-v1.0.0-x64.msi`，在中文向导里选择安装目录。默认装到当前用户的 `%LOCALAPPDATA%\Programs\极限试炼`。安装后可从桌面或开始菜单启动，也可以在完成页勾选直接启动。卸载可在 Windows 的“设置 → 应用 → 已安装的应用”中进行。
+- **免安装版**　将 `game-windows-x64.zip` 解压到独立文件夹，运行 `game.exe`。请将免安装目录与 MSI 安装目录分开，避免卸载时移除共用文件。
+- **存档**　两版默认共用当前用户的 `%LOCALAPPDATA%\IWannaGame\players`，使用同一昵称即可读取。升级或卸载保留存档和声音设置。如果旧版使用了程序旁的备用 `saves` 目录，请保留旧目录。安装程序不会搜索或迁移其他文件夹中的备用档案。
+
+### 重新打包
+
+在项目根目录用 PowerShell 运行 `./build-release.ps1` 可编译 Release x64、运行自测并生成免安装包。加上 `-WithMsi` 会同时生成 MSI。打包 MSI 的电脑还需要 x64 .NET 运行时（建议 .NET 8），首次打包从 NuGet 下载并校验 WiX 5.0.2 和中文界面扩展，缓存到 `build/msi/feed`。玩家无需安装这些开发工具。
+
+```powershell
+./build-release.ps1 -WithMsi -Version 1.0.0
+```
+
+两种成品都在 `dist`。发布更新时递增三段式版本号并保持 `installer/Game.wxs` 中的 `UpgradeCode` 不变。脚本生成的安装包和程序未签名。
+
 ## 编译与验证
 
 用 `--menu-smoke-test`、`--levels-smoke-test`、`--grenade-shop-smoke-test`、`--shop-confirm-smoke-test`、`--pause-smoke-test` 可分别预览主页、选关、商店、购买确认框和暂停页。确认框预览使用内存账户，停在确认付款之前。
