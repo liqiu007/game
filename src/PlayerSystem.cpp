@@ -286,7 +286,7 @@ bool Account::spendAttribute(int kind) {
 }
 
 bool Account::resetUpgrades() {
-    // 死亡后归还本局投入的全部养成点：已分配点数回到剩余点，属性重新从 10 开始。
+    // 选择退点后再把已投入的点数转回可用余额，属性重新从 10 开始。
     // 只改内存并在落盘成功后生效；没有可退点数时返回 false，避免产生无意义写盘。
     if (!ready || speedUpgrades + jumpUpgrades <= 0) return false;
     const Account previous = *this;
@@ -295,6 +295,7 @@ bool Account::resetUpgrades() {
     jumpUpgrades = 0;
     if (save(coins, owned)) return true;
     *this = previous;
+    lastSaveFailed = true;
     return false;
 }
 

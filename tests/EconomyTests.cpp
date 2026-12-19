@@ -279,11 +279,58 @@ void runEconomyTests() {
       expect(version == 6 && mask == 3 && points == 0 && speed == 1 && jump == 1 && grenades == 0, "Growth persistence failed"); }
     // 第三次白饭继续投移速，构造“2 移速 + 1 弹跳”；死亡退款应把 3 点全部退回。
     expect(grow.awardRice(2) && grow.spendAttribute(0) && grow.speedUpgrades == 2, "Third growth point failed");
-    expect(grow.resetUpgrades() && grow.attributePoints == 3 &&
-        grow.speedUpgrades == 0 && grow.jumpUpgrades == 0, "Death refund failed");
+    // 重生之前可以反复切换，点击整行都不应触发重生。体力耗尽后不显示也不响应。
+    expect(deathScreenClick(295, 310) == DeathAction::ToggleGrowth &&
+        deathScreenClick(650, 310) == DeathAction::ToggleGrowth &&
+        deathScreenClick(400, 310, false) == DeathAction::None &&
+        deathScreenClick(400, 335) == DeathAction::None, "Growth toggle hitbox");
+    World revived;
+    revived.load(2);
+    revived.setGrowth(2, 1);
+    revived.scoring.defeatEnemy(0);
+    revived.die(L"保留属性");
+    const int staminaBefore = revived.stamina, scoreBefore = revived.scoring.total();
+    expect(revived.applyDeathAction(DeathAction::Respawn, grow, true) &&
+        revived.stamina == staminaBefore - 1 && revived.scoring.total() == scoreBefore - ScoreSystem::RespawnCost &&
+        grow.speedUpgrades == 2 && grow.jumpUpgrades == 1 && grow.attributePoints == 0 &&
+        std::abs(revived.speedStat - 11.236f) < 0.0005f && std::abs(revived.jumpStat - 10.618f) < 0.0005f,
+        "Retaining attributes changed points or respawn cost");
+    expect(!revived.applyDeathAction(DeathAction::Respawn, grow, false) && grow.speedUpgrades == 2 &&
+        revived.stamina == staminaBefore - 1, "Duplicate respawn refunded points");
+    { std::ifstream file(grow.path); int version, coins, owned, unlocked, mask, points, speed, jump;
+      file >> version >> coins >> owned >> unlocked >> mask >> points >> speed >> jump;
+      expect(points == 0 && speed == 2 && jump == 1, "Retained allocation lost on disk"); }
+
+    // 封禁回第十一关会重新加载地图，仍需恢复角色实际属性。
+    revived.load(14);
+    revived.dieFromClaude();
+    expect(!revived.applyDeathAction(DeathAction::Respawn, grow, false) && grow.speedUpgrades == 2,
+        "Pending ban consumed allocation");
+    revived.banPending = false;
+    expect(revived.applyDeathAction(DeathAction::Respawn, grow, true) && revived.chapter == 10 &&
+        revived.speedStat > 11 && revived.jumpStat > 10, "Ban reload lost growth");
+
+    // 退点写入失败时不消耗体力，也不能产生重复的可用点数。
+    revived.die(L"模拟保存失败");
+    Account blockedRefund = grow;
+    blockedRefund.path = grow.path / "invalid.txt";
+    expect(!revived.applyDeathAction(DeathAction::Respawn, blockedRefund, false) &&
+        blockedRefund.lastSaveFailed && blockedRefund.speedUpgrades == 2 && blockedRefund.attributePoints == 0 &&
+        revived.dead && revived.stamina == World::InitialStamina, "Refund failure changed progress");
+    expect(revived.applyDeathAction(DeathAction::Respawn, grow, false) && grow.attributePoints == 3 &&
+        grow.speedUpgrades == 0 && grow.jumpUpgrades == 0 && revived.speedStat == 10 && revived.jumpStat == 10,
+        "Death refund failed");
     { std::ifstream file(grow.path); int version, coins, owned, unlocked, mask, points, speed, jump, grenades;
       file >> version >> coins >> owned >> unlocked >> mask >> points >> speed >> jump >> grenades;
       expect(version == 6 && mask == 7 && points == 3 && speed == 0 && jump == 0 && grenades == 0, "Refund persistence failed"); }
+    // 未分配的点数不受影响。死亡后重开本关仍按旧规则退款。
+    expect(grow.spendAttribute(1), "Spend before restart");
+    revived.die(L"最后一次重生已用完");
+    revived.stamina = 0;
+    expect(!revived.applyDeathAction(DeathAction::Respawn, grow, false) && grow.attributePoints == 2 &&
+        grow.jumpUpgrades == 1, "Exhaustion must not spend or refund");
+    expect(revived.applyDeathAction(DeathAction::Restart, grow, true) && grow.attributePoints == 3 &&
+        grow.jumpUpgrades == 0 && !revived.dead, "Restart did not refund points");
     World growthWorld; growthWorld.setGrowth(1, 2);
     expect(std::abs(growthWorld.speedStat - 10.618f) < 0.0005f &&
         std::abs(growthWorld.jumpStat - 11.236f) < 0.0005f, "Growth formula failed");

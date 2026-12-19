@@ -18,6 +18,7 @@ int main(int argc, char* argv[]) {
         if (option == "--login-smoke-test") preview = game::Preview::Login;
         if (option == "--weapons-smoke-test") preview = game::Preview::Weapons;
         if (option == "--smoke-test") preview = game::Preview::Scene;
+        if (option == "--death-keep-smoke-test") preview = game::Preview::DeathKeep;
         if (option == "--death-smoke-test") preview = game::Preview::Death;
         if (option == "--spike-smoke-test") preview = game::Preview::Spikes;
         if (option == "--map-smoke-test") preview = game::Preview::Map;

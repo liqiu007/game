@@ -297,11 +297,16 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         account.bestStars = {3, 2, 1, 3, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0};
     }
     // 第二步：构造验证场景，使用真实机关和计分流程，菜单预览不伪造继续游戏记录。
-    if (preview == Preview::Death || preview == Preview::Spikes) {
+    const bool previewDeath = preview == Preview::Death || preview == Preview::DeathKeep;
+    if (previewDeath || preview == Preview::Spikes) {
         for (int i = 0; i < 45; ++i) world.update({false, true, false}, FixedStep);
-        const int steps = preview == Preview::Death ? 200 : 12;
+        const int steps = previewDeath ? 200 : 12;
         for (int i = 0; i < steps; ++i) world.update({}, FixedStep);
-        if (preview == Preview::Death) {
+        if (previewDeath) {
+            // 预览只使用内存中的示例分配，方便检查勾选和未勾选两种样式。
+            keepGrowth = preview == Preview::DeathKeep;
+            account.speedUpgrades = 2;
+            account.jumpUpgrades = 1;
             // 近距离诱发后先后退，再跳过仍存在的普通短刺。
             for (int i = 0; i < 12; ++i) world.update({true, false}, FixedStep);
             for (int i = 0; i < 180; ++i) {
@@ -361,7 +366,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         world.load(7); world.player.body = {385, 195, 24, 28}; world.player.grounded = false;
         world.update({}, FixedStep);
     }
-    if (preview == Preview::Death || preview == Preview::Exhausted) world.deathBurst.update(0.6f);
+    if (previewDeath || preview == Preview::Exhausted) world.deathBurst.update(0.6f);
     // 通关预览覆盖部分星与满星，通过真实终点更新进入结算状态。
     if (preview == Preview::Victory || preview == Preview::VictoryFull) {
         world.load(0);
@@ -412,8 +417,6 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
     }
     bool pendingJump = false;
     bool running = true;
-    // 同一次死亡只退款一次；复活后清零，准备下一次死亡结算。
-    bool deathGrowthReset = false;
     int frames = 0;
     while (running && IsWindow(window)) {
         const bool wasDead = world.dead;
@@ -424,18 +427,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         const bool focused = GetForegroundWindow() == window;
         // 无敌状态属于本次运行，不写入存档；每帧同步给规则层，换关后也保持。
         world.invincible = invincible;
-        // 死亡退款：把已投入的移速/弹跳点数退回剩余点，属性条立即回到基础 10。
-        if (!world.dead) deathGrowthReset = false;
-        else if (!deathGrowthReset && account.ready && !smokeTest && !debugSession) {
-            if (account.speedUpgrades + account.jumpUpgrades > 0) {
-                if (account.resetUpgrades()) { applyGrowth(world); deathGrowthReset = true; }
-            } else {
-                deathGrowthReset = true;
-            }
-        }
         bool keys[256]{};
         const int trackedKeys[]{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_F2, VK_F11,
-            '1', '2', '3', '4', 'F', 65, 68, 73, 74, 75, 80, 82, 83, 87};
+            '1', '2', '3', '4', 'F', 'A', 'D', 'I', 'J', 'K', 'P', 'R', 'S', 'W'};
         for (int key : trackedKeys) keys[key] = focused && !smokeTest && down(key);
         const auto pressed = [&](int key) { return keys[key] && !previousKeys[key]; };
         Input controls = mapControls(keys, previousKeys);
@@ -502,7 +496,8 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             accumulator = 0;
             pendingJump = false;
         } else if (pressed(VK_ESCAPE) && !world.banPending) {
-            // 第六步：游戏中返回菜单只切换页面，不复位角色、积分或机关计时。
+            // 死亡后直接离开沿用退点规则，活着返回菜单时不改属性。
+            if (world.dead) world.applyDeathAction(DeathAction::Leave, account, keepGrowth);
             menu.home();
             accumulator = 0;
             pendingJump = false;
@@ -553,7 +548,13 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                 }
                 controls.shoot = false;
             }
-            DeathAction action = world.dead && world.deathBurst.age >= 0.55f && clicked ? deathScreenClick(clickX, clickY, world.canRespawn()) : DeathAction::None;
+            // 切换复选框只改变本次运行的偏好，不扣体力、不重生，也不提前写档。
+            const bool deathPanel = world.dead && world.deathBurst.age >= 0.55f;
+            DeathAction action = deathPanel && clicked ? deathScreenClick(clickX, clickY, world.canRespawn()) : DeathAction::None;
+            if (action == DeathAction::ToggleGrowth || (deathPanel && world.canRespawn() && pressed('K'))) {
+                keepGrowth = !keepGrowth;
+                action = DeathAction::None;
+            }
             if (pressed('P') && !world.dead && !world.won) { paused = !paused; pendingJump = false; }
             if (pressed('R')) {
                 if (world.won || keys[VK_SHIFT]) action = DeathAction::Restart;
@@ -576,10 +577,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                 else if (world.chapter == 14) menu.home();
                 accumulator = 0; pendingJump = false;
             }
-            if (world.banPending) action = DeathAction::None;
-            if (action != DeathAction::None) {
-                if (action == DeathAction::Restart) world.restart(); else world.respawn();
-                applyGrowth(world);
+            if (action != DeathAction::None && world.applyDeathAction(action, account, keepGrowth)) {
                 paused = false;
                 pendingJump = false;
                 accumulator = 0;
@@ -711,6 +709,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             case Preview::Levels: path = L"levels-smoke-test.png"; break;
             case Preview::Skins: path = L"skins-smoke-test.png"; break;
             case Preview::Settings: path = L"settings-smoke-test.png"; break;
+            case Preview::DeathKeep: path = L"death-keep-smoke-test.png"; break;
             case Preview::Death: path = L"death-smoke-test.png"; break;
             case Preview::Spikes: path = L"spike-smoke-test.png"; break;
             case Preview::Map: path = L"map-smoke-test.png"; break;
@@ -916,7 +915,7 @@ void Game::render() const {
         label(32, 535, L"存档写入失败：本次进度尚未保存，请检查存档目录权限。", 16, RGB(255, 118, 108));
     // 绘制步骤八：死亡结算优先覆盖整个场景，否则显示暂停或通关面板。
     if (world.dead) {
-        if (world.deathBurst.age >= 0.55f) drawDeathScreen(world);
+        if (world.deathBurst.age >= 0.55f) drawDeathScreen(world, keepGrowth);
         return;
     }
     if (world.won) {

@@ -3,6 +3,7 @@
 // 积分与结算实现：发放一次性奖励、冻结死亡分数，并绘制可点击的结算界面。
 #include "system.h"
 #include "World.h"
+#include "Account.h"
 #include "DisplayLayout.h"
 #include "RetroUI.h"
 // 仅在第三方 EasyX 头文件范围内关闭匿名结构体警告，不影响项目自身检查。
@@ -85,13 +86,37 @@ void ScoreSystem::defeatBoss() { award(std::size_t{0xFFFFFFFE}, 1000); }
 void ScoreSystem::collectFeather(std::size_t index) { award(std::size_t{0xD0000000} + index, 500); }
 
 namespace {
-// 绘制和鼠标命中共用两块按钮区域；坐标属于屏幕，不受镜头影响。
+// 绘制与命中共用逻辑坐标，整行都能切换复选框。
+constexpr Rect GrowthOption{280, 294, 400, 36};
 constexpr Rect RespawnButton{280, 342, 400, 54};
 constexpr Rect RestartButton{280, 412, 400, 54};
 bool contains(const Rect& r, int x, int y) {
     // 检查屏幕鼠标坐标是否位于按钮内部。
     return x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
 }
+// 保留选项使用松绿色勾选框，右侧展示死亡前投入的两种点数。
+void drawGrowthOption(bool checked, POINT mouse) {
+    const bool hover = contains(GrowthOption, mouse.x, mouse.y);
+    const int x = static_cast<int>(GrowthOption.x), y = static_cast<int>(GrowthOption.y);
+    const COLORREF ink = checked || hover ? RGB(35, 96, 69) : RGB(98, 65, 42);
+    DrawTranslucentPanel(x, y, static_cast<int>(GrowthOption.w), static_cast<int>(GrowthOption.h),
+        checked ? RGB(209, 230, 192) : RGB(238, 221, 189), 240, hover ? ink : RGB(184, 154, 110));
+    setlinecolor(ink);
+    setfillcolor(checked ? ink : RGB(255, 245, 218));
+    solidrectangle(x + 10, y + 9, x + 28, y + 27);
+    rectangle(x + 10, y + 9, x + 28, y + 27);
+    if (checked) {
+        setlinecolor(RGB(255, 248, 211));
+        setlinestyle(PS_SOLID, 3);
+        line(x + 14, y + 18, x + 18, y + 22);
+        line(x + 18, y + 22, x + 25, y + 14);
+        setlinestyle(PS_SOLID, 1);
+    }
+    DrawRetroText(x + 38, y + 8, L"复活后属性点分配不变  [K]", 18, ink);
+    DrawRetroTextRight(x + 388, y + 10, L"移速 " + std::to_wstring(account.speedUpgrades) +
+        L"   弹跳 " + std::to_wstring(account.jumpUpgrades), 15, ink);
+}
+
 // 复用点击区域和窗口缩放后的鼠标坐标，悬停时切换成绿色木牌。
 void button(const Rect& r, const wchar_t* text, POINT mouse, bool enabled = true) {
     const bool hover = enabled && contains(r, mouse.x, mouse.y);
@@ -103,12 +128,13 @@ void button(const Rect& r, const wchar_t* text, POINT mouse, bool enabled = true
 
 DeathAction deathScreenClick(int x, int y, bool canRespawn) {
     // 按命中区域返回动作，点击按钮外的地方不改变游戏状态。
+    if (canRespawn && contains(GrowthOption, x, y)) return DeathAction::ToggleGrowth;
     if (canRespawn && contains(RespawnButton, x, y)) return DeathAction::Respawn;
     if (contains(RestartButton, x, y)) return DeathAction::Restart;
     return DeathAction::None;
 }
 
-void drawDeathScreen(const World& world) {
+void drawDeathScreen(const World& world, bool keepGrowth) {
     // 先叠加暗红色遮罩，再绘制羊皮纸结算卡。
     DrawScreenTint(RGB(80, 25, 30), 95);
 
@@ -126,10 +152,10 @@ void drawDeathScreen(const World& world) {
     DrawDivider(300, 660, 182);
 
     // 第四步：死亡原因、冻结分数、金币/体力/死亡次数（深棕为主，分数用金色）
-    DrawRetroTextCentered(480, 206, world.deathReason, 20, RGB(120, 90, 60), true);
-    DrawRetroTextCentered(480, 250, L"分数：" + std::to_wstring(world.scoring.deathScore()),
+    DrawRetroTextCentered(480, 190, world.deathReason, 20, RGB(120, 90, 60), true);
+    DrawRetroTextCentered(480, 224, L"分数：" + std::to_wstring(world.scoring.deathScore()),
                           30, RGB(137, 82, 25), true);
-    DrawRetroTextCentered(480, 300,
+    DrawRetroTextCentered(480, 263,
         L"金币 " + std::to_wstring(world.scoring.coinsCollected()) +
         (world.endless ? L"    无限重生    死亡 " : L"    体力 " + std::to_wstring(world.stamina) + L" / 10    死亡 ") +
         std::to_wstring(world.deaths),
@@ -146,6 +172,10 @@ void drawDeathScreen(const World& world) {
     if (client.right > 0 && client.bottom > 0)
         fitViewport(client.right, client.bottom).mapPoint(mouse.x, mouse.y, logicalX, logicalY);
     mouse.x = logicalX; mouse.y = logicalY;
+    // 耗尽体力或等待封禁存档时不能重生，此时也不接受保留选项的输入。
+    if (world.canRespawn()) drawGrowthOption(keepGrowth, mouse);
+    if (account.lastSaveFailed && world.canRespawn())
+        DrawRetroTextCentered(480, 473, L"存档写入失败，请重试或勾选保留分配后重生。", 15, RGB(152, 51, 39));
     if (world.returnToEleven) {
         button(RespawnButton, world.banPending ? L"正在保存进度…" : L"回到第 11 关起点  [Enter / R]", mouse, !world.banPending);
         button(RestartButton, L"重新挑战第 11 关  [Shift + R]", mouse, !world.banPending);

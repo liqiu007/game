@@ -210,6 +210,26 @@ float World::cameraX() const {
     return std::clamp(player.body.x + player.body.w / 2 - ScreenWidth * 0.45f,
         0.0f, std::max(0.0f, level.width - ScreenWidth));
 }
+// 重生、死亡后重开和离开共用一次属性结算。勾选保留时无需改写账户。
+bool World::applyDeathAction(DeathAction action, Account& wallet, bool keepGrowth) {
+    if (action == DeathAction::Respawn && !canRespawn()) return false;
+    if (action != DeathAction::Respawn && action != DeathAction::Restart && action != DeathAction::Leave)
+        return false;
+    if (banPending) return false;
+
+    // 只在死亡后退点。活着或通关后主动重开时，沿用已有的属性分配。
+    const bool keep = action == DeathAction::Respawn && keepGrowth;
+    if (dead && !keep && wallet.ready && (wallet.speedUpgrades > 0 || wallet.jumpUpgrades > 0)) {
+        // 退点存档失败时保留原分配，不提前扣重生费用。仍允许返回菜单。
+        if (!wallet.resetUpgrades() && action != DeathAction::Leave) return false;
+    }
+    if (action == DeathAction::Restart) restart();
+    if (action == DeathAction::Respawn) respawn();
+    // Claude 可能让玩家回到第十一关，须在关卡加载后再应用分配。
+    setGrowth(wallet.speedUpgrades, wallet.jumpUpgrades);
+    return true;
+}
+
 bool World::respawn() {
     // 扣费与复位作为一次操作：连点、活着时调用或体力耗尽都不会多扣分。
     if (!canRespawn()) return false;

@@ -230,6 +230,8 @@ public:
     // 死亡结算只记录一次；重生扣费并保留存档点；重开清空本局、恢复体力。
     // 只有死亡且有体力时才执行付费重生；初始化和换关走独立复位入口。
     bool respawn();
+    // 玩家作出选择后再处理账户属性，重生费用仍由 respawn() 统一结算。
+    bool applyDeathAction(DeathAction action, Account& wallet, bool keepGrowth);
     bool canRespawn() const { return dead && !banPending && (endless || stamina > 0 || returnToEleven); }
     // force=true 用于玩家主动结束挑战，无视无敌测试开关。
     // 手榴弹运行状态：位置/速度属于世界坐标，爆炸计时只用于表现层扩散光圈。

@@ -8,7 +8,7 @@ struct Player;
 struct Level;
 class World;
 // 将按钮点击转换为动作，实际重生或重开交给游戏主循环执行。
-enum class DeathAction { None, Respawn, Restart };
+enum class DeathAction { None, Respawn, Restart, ToggleGrowth, Leave };
 
 class ScoreSystem {
 public:
@@ -52,6 +52,6 @@ private:
 };
 
 // 结算绘制与按钮命中区域共用 system.cpp 中的布局，避免显示和点击错位。
-void drawDeathScreen(const World& world);
+void drawDeathScreen(const World& world, bool keepGrowth);
 DeathAction deathScreenClick(int x, int y, bool canRespawn = true);
 }
