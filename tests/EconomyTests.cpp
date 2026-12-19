@@ -322,12 +322,19 @@ void runEconomyTests() {
     thrown.launchGrenade(350, 480, 600, 0);
     for (int i = 0; i < 12 && thrown.grenadeActive; ++i) thrown.updateGrenade(FixedStep);
     expect(!thrown.grenadeActive && !thrown.level.enemies.front().alive, "Thrown grenade collision failed");
+    // 只有真实引爆才触发一次声音，剩余光圈和飞出地图不应重复触发。
+    expect(thrown.explosionSerial == 1, "Missing grenade explosion cue");
+    thrown.updateGrenade(FixedStep);
+    thrown.launchGrenade(-150, 10, -100, 0);
+    thrown.updateGrenade(FixedStep);
+    expect(!thrown.grenadeActive && thrown.explosionSerial == 1, "Spurious grenade explosion cue");
     // BOSS 满血 12 点；手榴弹每颗 4 点，必须三颗才能击杀。
     World bossBlast; bossBlast.load(14);
     const int bossX = static_cast<int>(bossBlast.level.bossBody.x + bossBlast.level.bossBody.w * 0.5f);
     const int bossY = static_cast<int>(bossBlast.level.bossBody.y + bossBlast.level.bossBody.h * 0.5f);
     bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
     bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));
+    expect(bossBlast.explosionSerial == 2, "Rapid blasts shared a single cue");
     expect(bossBlast.platformSolid(bossBlast.level.platforms.size() - 1), "Boss arena lost its floor");
     expect(bossBlast.bossHealth == 4 && !bossBlast.won, "Grenade boss damage failed");
     bossBlast.detonateGrenade(static_cast<float>(bossX), static_cast<float>(bossY));

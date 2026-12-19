@@ -36,10 +36,15 @@ public:
     void clear() { drops.clear(); age = 0; }
 };
 
-// 生成单声道 16 位 PCM WAV：跳跃上扬，死亡低沉下滑并叠加短促噪声。
-inline std::vector<unsigned char> synthesizeSound(bool death) {
+enum class SoundEffect { Jump, Death, Throw, Blast };
+
+// 四种音效共用单声道 16 位 PCM WAV 头，合成时使用独立的噪声种子。
+inline std::vector<unsigned char> synthesizeSound(SoundEffect effect) {
     constexpr int rate = 22050;
-    const int samples = death ? rate / 2 : rate / 7;
+    int samples = rate / 7;
+    if (effect == SoundEffect::Death) samples = rate / 2;
+    if (effect == SoundEffect::Throw) samples = rate / 6;
+    if (effect == SoundEffect::Blast) samples = rate * 3 / 5;
     std::vector<unsigned char> wav(44 + samples * 2, 0);
     const auto put = [&](int at, std::uint32_t value, int bytes) {
         for (int i = 0; i < bytes; ++i) wav[at + i] = static_cast<unsigned char>(value >> (i * 8));
@@ -52,15 +57,28 @@ inline std::vector<unsigned char> synthesizeSound(bool death) {
     put(24, rate, 4); put(28, rate * 2, 4); put(32, 2, 2); put(34, 16, 2);
     tag(36, "data"); put(40, samples * 2, 4);
     double phase = 0;
+    double rumble = 0;
     std::uint32_t noise = 1234567;
     for (int i = 0; i < samples; ++i) {
         const double t = static_cast<double>(i) / (samples - 1);
-        phase += 6.283185307179586 * (death ? 180 - 135 * t : 380 + 560 * t) / rate;
+        double frequency = 380 + 560 * t;
+        if (effect == SoundEffect::Death) frequency = 180 - 135 * t;
+        if (effect == SoundEffect::Throw) frequency = 940 - 760 * t;
+        if (effect == SoundEffect::Blast) frequency = 52 + 170 * std::exp(-14 * t);
+        phase += 6.283185307179586 * frequency / rate;
         noise = noise * 1664525u + 1013904223u;
         const double hiss = static_cast<double>(noise >> 16) / 32767.5 - 1;
-        const double envelope = std::min(1.0, t * 40) * (1 - t) * (1 - t);
-        const double tone = death ? 0.7 * std::sin(phase) + 0.3 * hiss * (1 - t) : std::sin(phase);
-        const auto pcm = static_cast<std::int16_t>(tone * envelope * 14000);
+        double envelope = std::min(1.0, t * 40) * (1 - t) * (1 - t);
+        double tone = std::sin(phase);
+        if (effect == SoundEffect::Death) tone = 0.7 * tone + 0.3 * hiss * (1 - t);
+        // 投出是短促的破风声，爆炸由起音的碎响、降调低音和渐弱的轰鸣组成。
+        if (effect == SoundEffect::Throw) tone = 0.48 * tone + 0.36 * hiss;
+        if (effect == SoundEffect::Blast) {
+            rumble += 0.12 * (hiss - rumble);
+            tone = 0.65 * tone + 1.3 * rumble + 0.56 * hiss * std::exp(-12 * t);
+            envelope = std::min(1.0, t * 320) * (1 - t) * (1 - t);
+        }
+        const auto pcm = static_cast<std::int16_t>(std::clamp(tone * envelope, -1.6, 1.6) * 14000);
         put(44 + i * 2, static_cast<std::uint16_t>(pcm), 2);
     }
     return wav;

@@ -56,14 +56,20 @@ int runSelfTests() {
         check(feedback.deathBurst.drops.empty(), "Particles did not expire");
         feedback.respawn();
         check(feedback.deathBurst.age == 0 && feedback.deathBurst.drops.empty(), "Respawn left feedback behind");
-        // 检查两种合成音色的 WAV 标识、长度和首尾静音包络。
-        for (bool death : {false, true}) {
-            const auto wav = synthesizeSound(death);
-            check(wav.size() == 44 + (death ? 22050 / 2 : 22050 / 7) * 2, "WAV size mismatch");
+        // 检查四种合成音色的时长、有效采样、WAV 标识和首尾包络。
+        const auto checkEffect = [](SoundEffect effect, int samples) {
+            const auto wav = synthesizeSound(effect);
+            check(wav.size() == 44 + static_cast<std::size_t>(samples) * 2, "WAV size mismatch");
+            check(std::any_of(wav.begin() + 44, wav.end(), [](unsigned char byte) { return byte != 0; }),
+                "Empty sound effect");
             check(wav[0] == 'R' && wav[8] == 'W' && wav[34] == 16, "Invalid PCM header");
             check(wav[44] == 0 && wav[45] == 0 && wav.back() == 0 && wav[wav.size() - 2] == 0,
                 "Sound envelope must start/end at silence");
-        }
+        };
+        checkEffect(SoundEffect::Jump, 22050 / 7);
+        checkEffect(SoundEffect::Death, 22050 / 2);
+        checkEffect(SoundEffect::Throw, 22050 / 6);
+        checkEffect(SoundEffect::Blast, 22050 * 3 / 5);
 
         // 音乐不依赖设备即可测试。检查三首曲子的长度、循环衔接和各小节的音量。
         const auto checkTrack = [](const std::vector<std::int16_t>& music, int bpm) {
@@ -92,6 +98,17 @@ int runSelfTests() {
             musicMenu.openPlayShop();
             check(sceneMusic(concert, musicMenu.inGame()) == expected, "Shop interrupted level music");
             musicMenu.back();
+            musicMenu.openPlaySettings();
+            check(musicMenu.page == Page::Settings && musicMenu.itemText(6) == L"返回游戏" &&
+                sceneMusic(concert, musicMenu.inGame()) == expected, "Settings interrupted level music");
+            musicMenu.selected = 1;
+            musicMenu.activate();
+            check(musicMenu.page == Page::Skins && musicMenu.inGame(), "Wardrobe lost return page");
+            musicMenu.back();
+            check(musicMenu.page == Page::Settings, "Wardrobe skipped settings");
+            if (number % 2 == 0) musicMenu.back();
+            else musicMenu.click(180, 563);
+            check(musicMenu.page == Page::Playing && musicMenu.inGame(), "Settings lost level");
             concert.die(L"音乐测试");
             check(sceneMusic(concert, musicMenu.inGame()) == expected, "Death changed level music");
             check(concert.respawn(), "Music test could not respawn");
@@ -295,7 +312,27 @@ int runSelfTests() {
                 groups.bounds(1, unorderedSpikes[1]).h == groups.bounds(2, unorderedSpikes[2]).h,
                 "Group members must remain synchronized throughout the whole cycle");
         }
-        // 测试十八：禁用不存在的继续进度，经模式页面进入真实的五关选择列表。
+        // 首页右上角开关可用鼠标和键盘操作，不能篡改昵称的关卡进度。
+        Menu unlockedMenu;
+        const int savedLevel = account.unlocked;
+        account.unlocked = 1;
+        unlockedMenu.hover(842, 81);
+        check(unlockedMenu.itemText(unlockedMenu.selected) == L"解锁全部关卡", "Unlock link missing");
+        unlockedMenu.click(842, 81);
+        check(!unlockedMenu.temporaryLevel(0) && unlockedMenu.temporaryLevel(14) &&
+              !unlockedMenu.canEnterLevel(15), "Temporary chapter boundaries");
+        unlockedMenu.click(100, 250);
+        unlockedMenu.activate();
+        for (int level = 0; level < 15; ++level) check(unlockedMenu.enabled(level), "Card still locked");
+        check(unlockedMenu.click(780, 455) == MenuAction::Start && unlockedMenu.chosenLevel == 14,
+            "Could not enter temporary final level");
+        unlockedMenu.home();
+        unlockedMenu.move(-1);
+        unlockedMenu.activate();
+        check(!unlockedMenu.canEnterLevel(1) && account.unlocked == 1, "Temporary unlock changed save");
+        account.unlocked = savedLevel;
+
+        // 测试十八：禁用不存在的继续进度，经模式页面进入十五关选择列表。
         Menu menu;
         check(menu.page == Page::Home && !menu.hasSession && !menu.enabled(1), "Fresh menu must disable continue");
         check(menu.click(100, 310) == MenuAction::None && menu.page == Page::Home, "Disabled continue must not start a game");
@@ -304,7 +341,7 @@ int runSelfTests() {
         menu.activate();
         check(menu.page == Page::Modes && menu.itemCount() == 3, "Home must open game modes before level selection");
         menu.activate();
-        check(menu.page == Page::Levels && menu.itemCount() == 16, "Campaign must contain five levels and back");
+        check(menu.page == Page::Levels && menu.itemCount() == 16, "Campaign must contain fifteen levels and back");
         check(menu.activate() == MenuAction::Start && menu.page == Page::Playing && !menu.hasSession, "Level selection must start the only level");
         menu.home();
         check(!menu.enabled(1), "Campaign must not enable continue");

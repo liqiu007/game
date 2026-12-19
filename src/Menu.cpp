@@ -20,6 +20,8 @@
 namespace game {
 namespace {
 // 统一按钮位置，命中检测和绘制共用，避免显示与点击区域错位。
+// 全关开关放在首页金币下方，单独处理小字的命中范围。
+constexpr int UnlockItem = 6, UnlockRight = 896, UnlockY = 76;
 constexpr int ButtonX = 64, ButtonWidth = 350, ButtonHeight = 46;
 // 设置页有七项，适当收紧行距，仍为衣橱、首页保留原坐标。
 int buttonTop(Page page) { return page == Page::Settings ? 216 : 242; }
@@ -68,27 +70,34 @@ void drawBackdrop() {
 }
 int Menu::itemCount() const {
     if (page == Page::Skins) return skinCount + 1;
-    if (page == Page::Home) return 6;
+    if (page == Page::Home) return UnlockItem + 1;
     if (page == Page::Settings) return 7;
     if (page == Page::Shop) return 5;
     if (page == Page::Levels) return 16;
     if (page == Page::Modes) return 3;
     return 0;
 }
+// 选关卡片和结算页的“下一关”使用同一条开放规则。
+bool Menu::canEnterLevel(int chapter) const {
+    return chapter >= 0 && chapter < 15 && (chapter < account.unlocked || unlockAll);
+}
 bool Menu::enabled(int index) const {
-    return index >= 0 && index < itemCount() && !(page == Page::Levels && index < 15 && index >= account.unlocked) && !(page == Page::Home && index == 1 && !hasSession);
+    if (index < 0 || index >= itemCount()) return false;
+    if (page == Page::Levels && index < 15) return canEnterLevel(index);
+    return !(page == Page::Home && index == 1 && !hasSession);
 }
 std::wstring Menu::itemText(int index) const {
     // 先检查索引，避免无效选项访问页面名称数组。
     if (index < 0 || index >= itemCount()) return L"";
     // 为每种页面生成实际状态文字；设置按钮直接显示当前值。
     if (page == Page::Home) {
+        if (index == UnlockItem) return unlockAll ? L"本次已解锁全部关卡" : L"解锁全部关卡";
         const wchar_t* items[]{L"开始游戏", L"继续无尽模式", L"游戏模式", L"设置", L"退出游戏", L"游戏商店"};
         return index >= 0 && index < 6 ? items[index] : L"";
     }
     if (page == Page::Shop) {
         if (index == 3) return L"咖啡因浓缩剂 ×1    12 金币";
-        if (index == 4) return shopFromPlay ? L"返回游戏" : L"返回主页面";
+        if (index == 4) return fromPlay ? L"返回游戏" : L"返回主页面";
         if (index == 2) return L"手榴弹 ×1    20 金币";
         const wchar_t* names[]{L"暖阳金配色", L"玫瑰红配色"};
         return std::wstring(names[index]) + ((account.owned & (1 << index)) ? L"  已拥有 / 装备" : (index == 0 ? L"  30 金币" : L"  50 金币"));
@@ -119,7 +128,7 @@ std::wstring Menu::itemText(int index) const {
         }
         if (index == 4) return std::wstring(L"背景音乐   ") + (settings.audio.music ? L"开启" : L"关闭");
         if (index == 5) return std::wstring(L"游戏音效   ") + (settings.audio.effects ? L"开启" : L"关闭");
-        return L"返回主页面";
+        return fromPlay ? L"返回游戏" : L"返回主页面";
     }
     return L"";
 }
@@ -148,9 +157,12 @@ int Menu::hit(int x, int y) const {
         int col = (x - 64) / 170, row = (y - 210) / 108;
         return col < 5 && row < 3 && (x - 64) % 170 < 96 && (y - 210) % 108 < 96 ? row * 5 + col : -1;
     }
+    if (page == Page::Home && x >= UnlockRight - 132 && x < UnlockRight + 4 &&
+        y >= UnlockY - 6 && y < UnlockY + 22) return UnlockItem;
     const int offset = y - buttonTop(page);
     if (x < ButtonX || x >= ButtonX + ButtonWidth || offset < 0) return -1;
     const int index = offset / buttonStep(page);
+    if (page == Page::Home && index == UnlockItem) return -1;
     return index < itemCount() && offset % buttonStep(page) < ButtonHeight ? index : -1;
 }
 void Menu::hover(int x, int y) {
@@ -173,16 +185,27 @@ MenuAction Menu::click(int x, int y) {
 void Menu::openPlayShop() {
     page = Page::Shop;
     selected = 0;
-    shopFromPlay = true;
+    fromPlay = true;
     shopModal = false;
     shopMessage.clear();
 }
-void Menu::home() { page = Page::Home; selected = hasSession ? 1 : 0; }
+// 进设置时记住来源，进入衣橱后仍然可以沿原路返回关卡。
+void Menu::openPlaySettings() {
+    page = Page::Settings;
+    selected = 0;
+    fromPlay = true;
+    shopMessage.clear();
+}
+void Menu::home() {
+    fromPlay = false;
+    page = Page::Home;
+    selected = hasSession ? 1 : 0;
+}
 void Menu::back() {
     if (shopModal) { shopModal=false; return; }
     shopMessage.clear();
-    if (page == Page::Shop && shopFromPlay) {
-        shopFromPlay = false;
+    if (fromPlay && (page == Page::Shop || page == Page::Settings)) {
+        fromPlay = false;
         page = Page::Playing;
         return;
     }
@@ -194,6 +217,10 @@ MenuAction Menu::activate() {
     // 第一步：禁止禁用项执行，主页面决定打开子页面还是启动游戏。
     if (!enabled(selected)) return MenuAction::None;
     if (page == Page::Home) {
+        if (selected == UnlockItem) {
+            unlockAll = !unlockAll;
+            return MenuAction::None;
+        }
         if (selected == 1) { endlessMode = true; page = Page::Playing; return MenuAction::Continue; }
         if (selected == 4) return MenuAction::Exit;
         page = selected == 5 ? Page::Shop : (selected == 3 ? Page::Settings : Page::Modes);
@@ -259,7 +286,7 @@ MenuAction Menu::activate() {
         else if (selected == 3) settings.windowSize = (settings.windowSize + 1) % 4;
         else if (selected == 4) settings.audio.music = !settings.audio.music;
         else if (selected == 5) settings.audio.effects = !settings.audio.effects;
-        else home();
+        else back();
     }
     return MenuAction::None;
 }
@@ -321,7 +348,7 @@ void Menu::renderShop() const {
         if (!shopMessage.empty()) prompt = shopMessage;
         DrawRetroText(78, 549, prompt, 18, green);
     } else {
-        DrawRetroText(78, 509, shopFromPlay ? L"Enter 返回游戏" : L"Enter 返回主页面", 22, ink);
+        DrawRetroText(78, 509, fromPlay ? L"Enter 返回游戏" : L"Enter 返回主页面", 22, ink);
     }
 
     // 购买框放在暗色遮罩上，两个按钮与 dialogButton 的判定范围一致。
@@ -349,17 +376,25 @@ void Menu::render() const {
         page == Page::Levels ? L"选择关卡" : page == Page::Skins ? L"角色衣橱" : L"游戏设置";
     DrawRetroText(64, 46, L"冒险者  " + (account.nickname.empty() ? L"I WANNA" : account.nickname), 17, RGB(80, 50, 30));
     DrawRetroTextRight(896, 46, L"金币  " + std::to_wstring(account.coins), 17, RGB(133, 84, 24));
+    if (page == Page::Home) {
+        const bool focused = selected == UnlockItem;
+        const auto text = itemText(UnlockItem);
+        DrawRetroTextRight(UnlockRight, UnlockY, focused ? L"› " + text : text, 14,
+            focused || unlockAll ? RGB(39, 99, 77) : RGB(125, 99, 72));
+    }
     DrawPixelStar(332, 105, 10, RGB(206, 91, 132));
     DrawPixelStar(360, 99, 7, RGB(224, 159, 44));
     DrawPixelStar(628, 105, 10, RGB(206, 91, 132));
     DrawPixelStar(600, 99, 7, RGB(224, 159, 44));
     DrawRetroTextCentered(480, 77, title, 46, RGB(63, 37, 22));
     std::wstring sub = L"每一次重来，都离终点更近。";
+    if (page == Page::Home && selected == UnlockItem)
+        sub = unlockAll ? L"再次选择可恢复正常选关。" : L"仅本次开放 15 关，跳关不记录星级和最高分。";
     if (page == Page::Levels)
         sub = std::to_wstring(chapter + 1) + L" 关 · " + info.name + L"    " + info.tagline +
             L"    难度 " + std::wstring(levelDifficulty(chapter), L'★');
     if (page == Page::Modes) sub = L"挑战十五关，或在无尽模式刷新距离纪录。";
-    if (page == Page::Settings) sub = L"设置即时生效，窗口大小自动适配屏幕。";
+    if (page == Page::Settings) sub = fromPlay ? L"游戏已暂停，按 F2 或 Esc 返回游戏。" : L"设置即时生效，窗口大小自动适配屏幕。";
     if (page == Page::Skins) sub = L"移动光标试穿，点击或按 Enter 装备。";
     DrawRetroTextCentered(480, 141, sub, 17, RGB(106, 72, 45));
     DrawDivider(300, 660, 177);
@@ -390,7 +425,7 @@ void Menu::render() const {
                                   active ? RGB(50, 30, 20) : RGB(120, 110, 96), true);
             if (active) {
                 drawLevelStars(x + 28, y + 54, account.bestStars[i]);
-                DrawRetroTextCentered(x + 48, y + 72, L"挑战", 15, RGB(120, 90, 60), true);
+                DrawRetroTextCentered(x + 48, y + 72, temporaryLevel(i) ? L"临时开放" : L"挑战", 15, RGB(120, 90, 60), true);
             } else {
                 const int cx = x + 48, top = y + 54;
                 setlinecolor(RGB(120, 100, 80)); setfillcolor(RGB(150, 135, 110));
@@ -406,7 +441,8 @@ void Menu::render() const {
     }
 
     // 首页、模式和设置复用原来的键盘选择和鼠标命中区域。
-    for (int i = 0; i < itemCount(); ++i) {
+    const int buttonCount = page == Page::Home ? UnlockItem : itemCount();
+    for (int i = 0; i < buttonCount; ++i) {
         const bool focused = selected == i && enabled(i);
         std::wstring label = itemText(i);
         if (page == Page::Home && i == 1 && !hasSession) label += L"（暂无进度）";
@@ -425,7 +461,7 @@ void Menu::render() const {
     const bool audioRow = page == Page::Settings && (selected == 4 || selected == 5);
     if (audioRow) {
         heading = selected == 4 ? L"菜单《星屿来信》" : L"游戏音效";
-        caption = selected == 4 ? L"冒险《云端启程》  ·  首领《逆风决战》" : L"跳跃、死亡和菜单反馈";
+        caption = selected == 4 ? L"冒险《云端启程》  ·  首领《逆风决战》" : L"跳跃、手榴弹、死亡和菜单反馈";
     } else if (wardrobe) {
         heading = L"DeepSeek 娘";
         caption = paletteDisplayName(palette);

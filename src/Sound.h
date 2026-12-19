@@ -8,8 +8,10 @@
 
 namespace game {
 class Sound {
-    const std::vector<unsigned char> jump = synthesizeSound(false);
-    const std::vector<unsigned char> death = synthesizeSound(true);
+    const std::vector<unsigned char> jump = synthesizeSound(SoundEffect::Jump);
+    const std::vector<unsigned char> death = synthesizeSound(SoundEffect::Death);
+    const std::vector<unsigned char> grenadeThrow = synthesizeSound(SoundEffect::Throw);
+    const std::vector<unsigned char> grenadeBlast = synthesizeSound(SoundEffect::Blast);
     bool effectsEnabled = true;
     bool musicEnabled = false;
     // 系统异步读取采样和缓冲头，播放期间这两个对象不能移动或释放。
@@ -98,10 +100,14 @@ public:
         if (effectsEnabled && !enabled) PlaySoundW(nullptr, nullptr, 0);
         effectsEnabled = enabled;
     }
-    void play(bool died) const {
+    // 异步播放期间保持采样有效，沿用统一的“游戏音效”开关。
+    void play(SoundEffect effect) const {
         if (!effectsEnabled) return;
-        const auto& wav = died ? death : jump;
-        PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        const auto* wav = &jump;
+        if (effect == SoundEffect::Death) wav = &death;
+        if (effect == SoundEffect::Throw) wav = &grenadeThrow;
+        if (effect == SoundEffect::Blast) wav = &grenadeBlast;
+        PlaySoundW(reinterpret_cast<LPCWSTR>(wav->data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
 };
 }

@@ -237,6 +237,8 @@ public:
     static constexpr float GrenadeRadius = 36.0f;
     bool grenadeActive = false;
     float grenadeX = 0, grenadeY = 0, grenadeVX = 0, grenadeVY = 0;
+    // 每次真正引爆只递增一次，音效不依赖光圈是否还在显示。
+    unsigned explosionSerial = 0;
     float explosionTimer = 0, explosionX = 0, explosionY = 0;
     bool tryUsePotion(Account& wallet);
     void launchGrenade(float x, float y, float vx, float vy);

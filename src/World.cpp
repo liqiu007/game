@@ -126,6 +126,7 @@ void World::collapsePlatform(FragilePlatform& piece) {
 void World::detonateGrenade(float x, float y) {
     // 爆炸中心固定，先清敌人再处理地形：范围内普通地块变脆弱，已脆弱地块立即坍塌。
     grenadeActive = false;
+    ++explosionSerial;
     explosionTimer = 0.45f;
     explosionX = x;
     explosionY = y;

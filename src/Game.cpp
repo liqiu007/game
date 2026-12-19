@@ -44,7 +44,11 @@ bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 void applyGrowth(World& world) {
     world.setGrowth(account.speedUpgrades, account.jumpUpgrades);
 }
-// HUD 右下角的测试无敌按钮；逻辑坐标与鼠标映射使用同一套 960×640 画布。
+// HUD 右下角两个按钮的绘制和点击共用同一套 960×640 逻辑坐标。
+const Rect kSettingsButton{744, 553, 184, 32};
+bool insideButton(const Rect& button, int x, int y) {
+    return x >= button.x && x < button.right() && y >= button.y && y < button.bottom();
+}
 const Rect kInvincibleButton{744, 590, 184, 32};
 constexpr float kGrenadeThrowSpeed = 720.0f;
 constexpr float kDefaultGrenadeAngle = 0.5235988f; // 30°
@@ -149,15 +153,15 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
 
             const auto handleLoginResult = [&](LoginResult result) -> int {
                 if (result == LoginResult::LoggedIn) {
-                    sound.play(false);
+                    sound.play(SoundEffect::Jump);
                     loggedIn = true;
                     return 1;
                 }
                 if (result == LoginResult::Exit) return -1;
                 if (result == LoginResult::RejectedEmpty) {
-                    sound.play(true);
+                    sound.play(SoundEffect::Death);
                 } else if (result == LoginResult::RejectedStorage) {
-                    sound.play(true);
+                    sound.play(SoundEffect::Death);
                     renderLoginFrame();
                     MessageBoxW(window, menu.loginError.c_str(), L"登录未完成", MB_OK | MB_ICONWARNING);
                     loginClock = std::chrono::steady_clock::now();
@@ -430,7 +434,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             }
         }
         bool keys[256]{};
-        const int trackedKeys[]{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_F11,
+        const int trackedKeys[]{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_F2, VK_F11,
             '1', '2', '3', '4', 'F', 65, 68, 73, 74, 75, 80, 82, 83, 87};
         for (int key : trackedKeys) keys[key] = focused && !smokeTest && down(key);
         const auto pressed = [&](int key) { return keys[key] && !previousKeys[key]; };
@@ -446,8 +450,11 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             if (message.message == WM_MOUSEMOVE || message.message == WM_LBUTTONDOWN) {
                 int x = -1, y = -1;
                 if (!viewport.mapPoint(message.x, message.y, x, y)) continue;
-                mouseX = x; mouseY = y;
-                if (message.message == WM_MOUSEMOVE && grenadeHeld) mouseAimArmed = true;
+                // 菜单里的鼠标移动不改变手榴弹的预瞄方向。
+                if (menu.page == Page::Playing && !paused) {
+                    mouseX = x; mouseY = y;
+                    if (message.message == WM_MOUSEMOVE && grenadeHeld) mouseAimArmed = true;
+                }
                 if (message.message == WM_MOUSEMOVE && menu.page != Page::Playing) menu.hover(x, y);
                 if (message.message == WM_LBUTTONDOWN) { clicked = true; clickX = x; clickY = y; }
             }
@@ -456,7 +463,8 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             // 第五步：菜单期间冻结模拟；闯关与无尽世界分开，继续只恢复无尽快照。
             const AudioSettings oldAudio = settings.audio;
             MenuAction action = MenuAction::None;
-            if (pressed(VK_ESCAPE) || pressed('A')) menu.back();
+            if (pressed(VK_ESCAPE) || pressed('A') ||
+                (menu.page == Page::Settings && menu.inGame() && pressed(VK_F2))) menu.back();
             else {
                 if ((menu.page == Page::Shop && pressed(VK_LEFT)) || (!menu.shopModal && (pressed('W') || pressed(VK_UP)))) menu.move(-1);
                 if ((menu.page == Page::Shop && pressed(VK_RIGHT)) || (!menu.shopModal && (pressed('S') || pressed(VK_DOWN)))) menu.move(1);
@@ -466,11 +474,11 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             // 鼠标与键盘共用这条应用路径，仅在开关变化时保存。
             if (oldAudio.music != settings.audio.music || oldAudio.effects != settings.audio.effects) {
                 sound.setEffects(settings.audio.effects);
-                if (!oldAudio.effects && settings.audio.effects) sound.play(false);
+                if (!oldAudio.effects && settings.audio.effects) sound.play(SoundEffect::Jump);
                 if (!debugSession && !smokeTest) settings.audioSaveFailed = !settings.audio.save(audioPath);
             }
-            if (action == MenuAction::Owned) sound.play(false);
-            if (action == MenuAction::Denied) sound.play(true);
+            if (action == MenuAction::Owned) sound.play(SoundEffect::Jump);
+            if (action == MenuAction::Denied) sound.play(SoundEffect::Death);
             if (action == MenuAction::Start) {
                 if (world.endless) endlessSession = world;
                 // 在第五关卡片按住 Shift 确认，进入隐藏挑战；仍需正常解锁该关。
@@ -486,9 +494,11 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             if (action == MenuAction::Exit) running = false;
             accumulator = 0;
             pendingJump = false;
-        } else if (pressed('F') && !world.dead && !world.won) {
-            // 在同一局内购物，复用菜单对世界更新的暂停处理。
-            menu.openPlayShop();
+        } else if (!world.dead && !world.won && (pressed(VK_F2) || pressed('F') ||
+                   (clicked && !paused && insideButton(kSettingsButton, clickX, clickY)))) {
+            // 先拦截界面操作，避免点击设置时误投手雷。原先的暂停状态保持不变。
+            if (pressed('F') && !pressed(VK_F2)) menu.openPlayShop();
+            else menu.openPlaySettings();
             accumulator = 0;
             pendingJump = false;
         } else if (pressed(VK_ESCAPE) && !world.banPending) {
@@ -499,9 +509,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         } else {
             // 第七步：处理暂停和死亡操作，重生与重开共用按钮/快捷键动作。
             // 无敌按钮优先吃掉点击，避免同一次点击又落到死亡/胜利按钮上。
-            if (clicked && !paused && !world.dead && !world.won &&
-                clickX >= kInvincibleButton.x && clickX <= kInvincibleButton.right() &&
-                clickY >= kInvincibleButton.y && clickY <= kInvincibleButton.bottom()) {
+            if (clicked && !paused && !world.dead && !world.won && insideButton(kInvincibleButton, clickX, clickY)) {
                 invincible = !invincible;
                 world.invincible = invincible;
                 clicked = false;
@@ -537,6 +545,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                         world.launchGrenade(handX, handY,
                             std::cos(grenadeAimAngle) * kGrenadeThrowSpeed * facing,
                             -std::sin(grenadeAimAngle) * kGrenadeThrowSpeed);
+                        sound.play(SoundEffect::Throw);
                         grenadeHeld = account.grenades > 0;
                     }
                     mouseAimArmed = false;
@@ -560,9 +569,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             if (world.won && (pressed(VK_RETURN) || victory == VictoryAction::Next)) {
                 // 存档还没成功时先立刻重试一次，失败则留在结算页并显示红字提示，
                 // 避免玩家按“下一关”却被静默送回主页，误以为关卡没有解锁。
-                if (!smokeTest && !debugSession && !progressSaved)
+                if (!smokeTest && !debugSession && !progressSaved && !menu.temporaryLevel(world.chapter))
                     progressSaved = account.complete(world.chapter, evaluateStars(world).count, world.scoring.total());
-                const bool advance = world.chapter < 14 && world.chapter + 1 < account.unlocked;
+                const bool advance = menu.canEnterLevel(world.chapter + 1);
                 if (advance) { world.load(world.chapter + 1); applyGrowth(world); menu.chosenLevel = world.chapter; }
                 else if (world.chapter == 14) menu.home();
                 accumulator = 0; pendingJump = false;
@@ -586,6 +595,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                 accumulator += frameTime;
                 while (accumulator >= FixedStep) {
                     const auto jumpSerial = world.player.jumpSerial;
+                    const auto explosionSerial = world.explosionSerial;
                     const int coinsBefore = world.scoring.coinsCollected();
                     const int riceBefore = static_cast<int>(std::count_if(world.level.feathers.begin(), world.level.feathers.end(),
                         [](const auto& f) { return f.collected; }));
@@ -597,7 +607,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                             [](const auto& f) { return f.collected; }));
                         if (riceAfter > riceBefore) account.awardRice(world.chapter);
                     }
-                    if (!world.dead && world.player.jumpSerial != jumpSerial) sound.play(false);
+                    // 每次引爆只响一次。同一步同时起跳时优先播放爆炸声。
+                    if (world.explosionSerial != explosionSerial) sound.play(SoundEffect::Blast);
+                    else if (!world.dead && world.player.jumpSerial != jumpSerial) sound.play(SoundEffect::Jump);
                     pendingJump = false;
                     accumulator -= FixedStep;
                 }
@@ -608,7 +620,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         if (world.banPending) {
             banRetryDelay -= static_cast<float>(frameTime);
             if (banRetryDelay <= 0) {
-                if (smokeTest || debugSession || account.returnToChapterEleven()) {
+                if (smokeTest || debugSession || menu.temporaryLevel(world.chapter) || account.returnToChapterEleven()) {
                     world.banPending = false;
                     menu.chosenLevel = 10;
                     banRetryDelay = 0;
@@ -619,7 +631,9 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         }
         // 通关存档：成功才标记已保存；失败时按固定间隔重试，并由 HUD 与结算页明确提示，
         // 避免出现“第一关打通了却没有解锁第二关”却毫无反馈的情况。
-        if (!smokeTest && !debugSession && world.won && !world.endless && !progressSaved) {
+        // 临时跳到未正式开放的关卡时，结算只展示本局成绩。
+        if (!smokeTest && !debugSession && world.won && !world.endless && !progressSaved &&
+            !menu.temporaryLevel(world.chapter)) {
             saveRetryDelay -= static_cast<float>(frameTime);
             if (saveRetryDelay <= 0) {
                 progressSaved = account.complete(world.chapter, evaluateStars(world).count, world.scoring.total());
@@ -633,7 +647,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         // 死亡反馈单独推进，规则世界保持冻结；菜单、失焦和暂停不消耗动画。
         if (world.dead && !wasDead) {
             paused = false;
-            if (!smokeTest) sound.play(true);
+            if (!smokeTest) sound.play(SoundEffect::Death);
         }
         if (world.dead && menu.page == Page::Playing && (focused || smokeTest) && !paused)
             world.deathBurst.update(static_cast<float>(frameTime));
@@ -891,17 +905,15 @@ void Game::render() const {
             L"    [1] 移速    [2] 弹跳", 15, ink);
         DrawRetroText(456, 595, L"[3] 手雷 ×" + std::to_wstring(account.grenades) +
             L"    [4] 药水 ×" + std::to_wstring(account.potions) + L"    [F] 商店", 15, ink);
+        DrawRetroButton(static_cast<int>(kSettingsButton.x), static_cast<int>(kSettingsButton.y),
+            static_cast<int>(kSettingsButton.w), static_cast<int>(kSettingsButton.h), L"设置  (F2)", false);
         DrawRetroButton(static_cast<int>(kInvincibleButton.x), static_cast<int>(kInvincibleButton.y),
             static_cast<int>(kInvincibleButton.w), static_cast<int>(kInvincibleButton.h),
             invincible ? L"无敌：开  (I)" : L"无敌：关  (I)", invincible);
     }
-    // 存档状态提示：最近一次写入失败或正在使用备用目录时直接显示，让玩家知道进度会存到哪里。
-    if (account.ready) {
-        if (account.lastSaveFailed)
-            label(32, 535, L"存档写入失败：本次进度尚未保存，请检查存档目录权限。", 16, RGB(255, 118, 108));
-        else if (account.fallbackDirectory)
-            label(32, 535, L"存档位置：默认目录不可写，已自动改用备用目录。", 16, RGB(255, 224, 130));
-    }
+    // 切换到可用的备用目录时无需提示，真正写入失败仍然提醒。
+    if (account.ready && account.lastSaveFailed)
+        label(32, 535, L"存档写入失败：本次进度尚未保存，请检查存档目录权限。", 16, RGB(255, 118, 108));
     // 绘制步骤八：死亡结算优先覆盖整个场景，否则显示暂停或通关面板。
     if (world.dead) {
         if (world.deathBurst.age >= 0.55f) drawDeathScreen(world);
@@ -919,7 +931,7 @@ void Game::render() const {
         DrawRetroPanel(235, 210, 490, 178);
         DrawRetroTextCentered(480, 246, L"游戏已暂停", 30, ink);
         DrawDivider(350, 610, 300);
-        DrawRetroTextCentered(480, 327, L"按 P 继续 / Esc 主页面", 19, ink);
+        DrawRetroTextCentered(480, 327, L"P 继续 / F2 设置 / Esc 主页面", 19, ink);
     }
 }
 }

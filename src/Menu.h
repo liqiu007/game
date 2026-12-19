@@ -65,14 +65,19 @@ public:
     MenuAction click(int x, int y);
     MenuAction activate();
     void openPlayShop();
-    // 局内商店保留关卡配乐，从首页进入的商店使用菜单曲。
-    bool inGame() const { return page == Page::Playing || (page == Page::Shop && shopFromPlay); }
+    void openPlaySettings();
+    // 局内商店、设置及其衣橱子页都保留当前关卡音乐。
+    bool inGame() const { return page == Page::Playing || fromPlay; }
+    bool canEnterLevel(int chapter) const;
+    // 临时开放只影响选关和下一关，真实进度仍由账户记录。
+    bool temporaryLevel(int chapter) const { return unlockAll && chapter >= account.unlocked && chapter < 15; }
     void home();
     void back();
     // 绘制主页面、模式页、十五关选择页和设置页，不推进世界计时。
     void render() const;
 private:
-    bool shopFromPlay = false;
+    bool fromPlay = false;
+    bool unlockAll = false;
     void renderShop() const;
     int hit(int x, int y) const;
 };
