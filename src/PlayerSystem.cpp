@@ -282,6 +282,7 @@ bool Account::spendAttribute(int kind) {
     if (kind == 0) ++speedUpgrades; else ++jumpUpgrades;
     if (save(coins, owned)) return true;
     *this = previous;
+    lastSaveFailed = true;
     return false;
 }
 

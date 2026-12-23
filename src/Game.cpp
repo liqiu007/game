@@ -40,10 +40,6 @@ void label(int x, int y, const std::wstring& text, int size, COLORREF color) {
 }
 // 只读取按键当前是否按住；单次触发由主循环比较上一帧状态实现。
 bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
-// 把账户里累计的升级次数同步到物理属性；加载关卡和加点后都走这里。
-void applyGrowth(World& world) {
-    world.setGrowth(account.speedUpgrades, account.jumpUpgrades);
-}
 // HUD 右下角两个按钮的绘制和点击共用同一套 960×640 逻辑坐标。
 const Rect kSettingsButton{744, 553, 184, 32};
 bool insideButton(const Rect& button, int x, int y) {
@@ -254,6 +250,13 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             (preview == Preview::Levels ? Page::Levels : (preview == Preview::Modes ? Page::Modes :
             ((preview == Preview::Settings || preview == Preview::Window) ? Page::Settings : Page::Playing)));
     }
+    // 只给预览分配示例点数，方便核对模式卡片与局内 HUD 的显示是否一致。
+    if (preview == Preview::Endless || preview == Preview::Modes) {
+        account.attributePoints = 3;
+        account.speedUpgrades = 2;
+        account.jumpUpgrades = 1;
+        if (preview == Preview::Modes) menu.selected = 1;
+    }
     // 衣橱预览仅模拟已拥有暖阳金的状态，不写真实存档。
     if (preview == Preview::Skins) {
         menu.page = Page::Skins;
@@ -352,7 +355,11 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             world.player.body = {target, 332, 24, 28};
         }
         // 无尽预览停在开局二十段之后，让巡逻怪物、落刺与新机关一起进入画面。
-        else if (preview == Preview::Endless) { world.player.body.x = 2000; world.extendEndless(); }
+        else if (preview == Preview::Endless) {
+            world.applyGrowth(account);
+            world.player.body.x = 2000;
+            world.extendEndless();
+        }
         else if (preview != Preview::Endless) world.player.body = {970, 397, 24, 28};
     }
     if (preview == Preview::Exhausted) {
@@ -429,7 +436,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
         world.invincible = invincible;
         bool keys[256]{};
         const int trackedKeys[]{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SHIFT, VK_F2, VK_F11,
-            '1', '2', '3', '4', 'F', 'A', 'D', 'I', 'J', 'K', 'P', 'R', 'S', 'W'};
+            '1', '2', VK_NUMPAD1, VK_NUMPAD2, '3', '4', 'F', 'A', 'D', 'I', 'J', 'K', 'P', 'R', 'S', 'W'};
         for (int key : trackedKeys) keys[key] = focused && !smokeTest && down(key);
         const auto pressed = [&](int key) { return keys[key] && !previousKeys[key]; };
         Input controls = mapControls(keys, previousKeys);
@@ -477,14 +484,14 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                 if (world.endless) endlessSession = world;
                 // 在第五关卡片按住 Shift 确认，进入隐藏挑战；仍需正常解锁该关。
                 world.load(menu.chosenLevel, menu.endlessMode, keys[VK_SHIFT]);
-                applyGrowth(world);
-            }
-            if (action == MenuAction::Continue && !world.endless && endlessSession) {
+            } else if (action == MenuAction::Continue && !world.endless && endlessSession) {
                 world = *endlessSession;
-                // 无尽快照可能来自成长前的开局；继续时按当前账户重新应用倍率。
-                applyGrowth(world);
             }
-            if (action == MenuAction::Start || action == MenuAction::Continue) paused = false;
+            if (action == MenuAction::Start || action == MenuAction::Continue) {
+                // 新开、直接继续和跨模式恢复都使用最新的昵称加点，保留无尽路程和积分。
+                world.applyGrowth(account);
+                paused = false;
+            }
             if (action == MenuAction::Exit) running = false;
             accumulator = 0;
             pendingJump = false;
@@ -514,6 +521,14 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                 world.invincible = invincible;
             }
             if (!paused && !pressed('P') && potionPressed(keys, previousKeys)) world.tryUsePotion(account);
+            // 点按无尽属性按钮时优先消费点击，避免手持手雷时误投。一次操作只分配一点。
+            if (!paused && !world.dead && !world.won && !pressed('P') && !pressed('R')) {
+                int kind = world.endless && clicked ? growthButtonAt(clickX, clickY) : -1;
+                if (kind >= 0) clicked = false;
+                else if (pressed('1') || pressed(VK_NUMPAD1)) kind = 0;
+                else if (pressed('2') || pressed(VK_NUMPAD2)) kind = 1;
+                if (kind >= 0) world.trySpendAttribute(account, kind);
+            }
             // 3 取出手榴弹/收回；手持期间鼠标移动直接更新预瞄，左键立即投出。
             if (pressed('3') && !paused && !world.dead && !world.won) {
                 if (grenadeHeld) grenadeHeld = false;
@@ -573,7 +588,7 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
                 if (!smokeTest && !debugSession && !progressSaved && !menu.temporaryLevel(world.chapter))
                     progressSaved = account.complete(world.chapter, evaluateStars(world).count, world.scoring.total());
                 const bool advance = menu.canEnterLevel(world.chapter + 1);
-                if (advance) { world.load(world.chapter + 1); applyGrowth(world); menu.chosenLevel = world.chapter; }
+                if (advance) { world.load(world.chapter + 1); world.applyGrowth(account); menu.chosenLevel = world.chapter; }
                 else if (world.chapter == 14) menu.home();
                 accumulator = 0; pendingJump = false;
             }
@@ -584,11 +599,6 @@ int Game::run(Preview preview, bool debugSix, bool allLevels) {
             }
             // 第八步：以 120 Hz 固定步长更新，设置中的帧率只影响绘图，不影响运动速度。
             if (controls.jump && !paused && !world.dead && action == DeathAction::None) pendingJump = true;
-            // 数字键分配属性点：只在游戏进行中、无死亡结算时响应，写盘成功后再刷新物理倍率。
-            if (!paused && !world.dead && !world.won && menu.page == Page::Playing) {
-                if (pressed('1') && account.spendAttribute(0)) applyGrowth(world);
-                if (pressed('2') && account.spendAttribute(1)) applyGrowth(world);
-            }
             if (focused && !smokeTest && !paused && !world.dead && menu.page == Page::Playing) {
                 accumulator += frameTime;
                 while (accumulator >= FixedStep) {
@@ -900,8 +910,24 @@ void Game::render() const {
             }
         }
         DrawTranslucentPanel(444, 563, 284, 59, paper, 218);
-        DrawRetroText(456, 571, L"属性点 " + std::to_wstring(account.attributePoints) +
-            L"    [1] 移速    [2] 弹跳", 15, ink);
+        if (world.endless) {
+            // 剩余点与已投点分开显示。即使已用完，仍可看到从闯关继承的分配。
+            const bool available = account.attributePoints > 0;
+            DrawRetroText(453, 571, L"可用 " + std::to_wstring(account.attributePoints), 16, available ? green : ink);
+            for (int i = 0; i < 2; ++i) {
+                const auto& r = GrowthButtons[i];
+                const bool hover = available && insideButton(r, mouseX, mouseY);
+                const int x = static_cast<int>(r.x), y = static_cast<int>(r.y);
+                DrawTranslucentPanel(x, y, static_cast<int>(r.w), static_cast<int>(r.h),
+                    hover ? green : (available ? RGB(200, 229, 186) : RGB(225, 214, 191)), 245, available ? green : ink);
+                const std::wstring label = i == 0 ? L"[1] 移速 " + std::to_wstring(account.speedUpgrades) :
+                                                    L"[2] 弹跳 " + std::to_wstring(account.jumpUpgrades);
+                DrawRetroTextCentered(x + 47, y + 4, label, 15, hover ? paper : (available ? green : ink));
+            }
+        } else {
+            DrawRetroText(456, 571, L"属性点 " + std::to_wstring(account.attributePoints) +
+                L"    [1] 移速    [2] 弹跳", 15, ink);
+        }
         DrawRetroText(456, 595, L"[3] 手雷 ×" + std::to_wstring(account.grenades) +
             L"    [4] 药水 ×" + std::to_wstring(account.potions) + L"    [F] 商店", 15, ink);
         DrawRetroButton(static_cast<int>(kSettingsButton.x), static_cast<int>(kSettingsButton.y),

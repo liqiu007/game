@@ -210,6 +210,9 @@ public:
     float jumpStat = 10.0f;
     // 将账户中的升级次数换算为实际属性；关卡加载、重生与加点后调用。
     void setGrowth(int speedUpgrades, int jumpUpgrades);
+    // 两个模式共用昵称档案。无尽快照只保存世界，恢复时重新读取当前加点。
+    void applyGrowth(const Account& wallet);
+    bool trySpendAttribute(Account& wallet, int kind);
     int facing = 1, bossHealth = 12;
     float shootCooldown = 0, bossTimer = 0;
     float bossAttackTime = 0;  // 攻击姿态剩余秒数

@@ -186,6 +186,18 @@ void World::setGrowth(int speedUpgrades, int jumpUpgrades) {
     jumpStat = 10.0f + 0.618f * static_cast<float>(std::clamp(jumpUpgrades, 0, 15));
 }
 
+void World::applyGrowth(const Account& wallet) {
+    // 重新计算而非累加，反复继续无尽模式不会重复获得加成。
+    setGrowth(wallet.speedUpgrades, wallet.jumpUpgrades);
+}
+
+bool World::trySpendAttribute(Account& wallet, int kind) {
+    // 余额只在账户中保存。写盘成功后，立即同步当前角色的移动和跳跃倍率。
+    if (dead || won || !wallet.spendAttribute(kind)) return false;
+    applyGrowth(wallet);
+    return true;
+}
+
 Level Level::tutorial() {
     // 坐标原点在左上角，Y 向下增加。依次配置平台、尖刺、存档点与终点，
     // 最后配置出生位置、对应分值及地图宽度；修改数组时保持分值索引对应。
@@ -226,7 +238,7 @@ bool World::applyDeathAction(DeathAction action, Account& wallet, bool keepGrowt
     if (action == DeathAction::Restart) restart();
     if (action == DeathAction::Respawn) respawn();
     // Claude 可能让玩家回到第十一关，须在关卡加载后再应用分配。
-    setGrowth(wallet.speedUpgrades, wallet.jumpUpgrades);
+    applyGrowth(wallet);
     return true;
 }
 

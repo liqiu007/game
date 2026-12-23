@@ -492,7 +492,13 @@ void Menu::render() const {
         else if (palette != settings.playerPalette) status = L"试穿中  ·  Enter 装备";
         DrawRetroTextCentered(692, 490, status, 17, skinUnlocked(palette) && shopMessage.empty() ?
                               RGB(40, 93, 70) : RGB(151, 64, 41));
-    } else if (chapter == 10 && settings.showHints && !endless)
+    } else if (endless) {
+        // 进无尽前即可核对还剩多少点、哪些点已经分配到属性上。
+        const auto points = L"闯关共享  ·  可用 " + std::to_wstring(account.attributePoints) +
+            L" 点    移速 " + std::to_wstring(account.speedUpgrades) +
+            L"    弹跳 " + std::to_wstring(account.jumpUpgrades);
+        DrawRetroTextCentered(692, 488, points, 16, RGB(40, 93, 70));
+    } else if (chapter == 10 && settings.showHints)
         DrawRetroTextCentered(692, 488, info.hint, 13, RGB(145, 60, 42));
     else
         DrawRetroTextCentered(692, 488, std::wstring(L"DeepSeek 娘  ·  ") + paletteDisplayName(palette), 16, RGB(110, 78, 48));

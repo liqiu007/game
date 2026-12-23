@@ -24,6 +24,59 @@ bool sameParameters(const SpikeActivity& a, const SpikeActivity& b) {
     return true;
 }
 }
+// 用独立昵称模拟闯关攒点、继续无尽、再回闯关，整个过程只保留一本账。
+static void checkSharedGrowth(const std::filesystem::path& folder) {
+    Account profile;
+    expect(profile.login(L"共享属性", folder) && profile.awardRice(0) && profile.awardRice(1) &&
+        profile.spendAttribute(0), "Campaign point setup failed");
+    World road;
+    road.load(0, true);
+    road.applyGrowth(profile);
+    expect(profile.attributePoints == 1 && std::abs(road.speedStat - 10.618f) < 0.001f &&
+        road.jumpStat == 10, "Endless lost campaign allocation or spare point");
+
+    // 两个小按钮之间留有空隙。落盘失败时不加属性，也不吞掉余额。
+    expect(growthButtonAt(531, 568) == 0 && growthButtonAt(721, 590) == 1 &&
+        growthButtonAt(625, 572) == -1 && growthButtonAt(600, 600) == -1, "Growth hitboxes");
+    Account blocked = profile;
+    blocked.path = profile.path / "invalid.txt";
+    expect(!road.trySpendAttribute(blocked, 1) && blocked.lastSaveFailed && blocked.attributePoints == 1 &&
+        blocked.jumpUpgrades == 0 && road.jumpStat == 10, "Failed save consumed a shared point");
+    expect(road.trySpendAttribute(profile, 1) && profile.attributePoints == 0 &&
+        !road.trySpendAttribute(profile, 0), "Endless must spend exactly one point");
+    World base;
+    base.load(0, true);
+    base.update({false, true, true}, FixedStep);
+    road.update({false, true, true}, FixedStep);
+    expect(road.player.vx > base.player.vx && road.player.vy < base.player.vy, "Shared perks did not affect motion");
+
+    // 恢复旧无尽快照时，以昵称最新的闯关分配为准，距离与位置不受影响。
+    const World snapshot = road;
+    Account reopened;
+    expect(reopened.login(L"共享属性", folder) && reopened.attributePoints == 0 &&
+        reopened.speedUpgrades == 1 && reopened.jumpUpgrades == 1, "Endless allocation lost on reload");
+    road.load(2);
+    road.applyGrowth(reopened);
+    expect(road.jumpStat == snapshot.jumpStat && reopened.awardRice(2) &&
+        road.trySpendAttribute(reopened, 0) && reopened.awardRice(3), "Campaign did not share points");
+    road = snapshot;
+    road.applyGrowth(reopened);
+    road.applyGrowth(reopened);
+    expect(std::abs(road.speedStat - 11.236f) < 0.001f && road.jumpStat == snapshot.jumpStat &&
+        road.player.body.x == snapshot.player.body.x && road.scoring.total() == snapshot.scoring.total() &&
+        reopened.attributePoints == 1, "Resume lost progress or duplicated growth");
+
+    // 无尽重生继续沿用“保留分配”的选择，退款后仍在同一账户里使用。
+    road.die(L"无尽重生保留");
+    expect(!road.trySpendAttribute(reopened, 0) && road.applyDeathAction(DeathAction::Respawn, reopened, true) &&
+        reopened.attributePoints == 1 && reopened.speedUpgrades == 2, "Endless retention failed");
+    road.die(L"无尽重生退点");
+    expect(road.applyDeathAction(DeathAction::Respawn, reopened, false) && reopened.attributePoints == 4 &&
+        road.speedStat == 10 && road.jumpStat == 10 && !reopened.awardRice(0), "Endless refund duplicated points");
+    expect(road.trySpendAttribute(reopened, 0) && reopened.attributePoints == 3, "Refunded points unavailable");
+    std::filesystem::remove(profile.path);
+}
+
 void runEconomyTests() {
         // 玩家昵称隔离、解锁持久化与空昵称验证，测试不接触真实玩家目录。
     // 同一进程号可能被系统重复使用，避免读取过去中断测试遗留的档案。
@@ -39,6 +92,7 @@ void runEconomyTests() {
     else
         testRoot = std::filesystem::temp_directory_path();
     const auto folder = testRoot / ("game-profiles-" + testId);
+    checkSharedGrowth(folder);
     // 音频偏好保存到临时目录，验证重新启动时能还原两个独立开关。
     const auto audioFile = folder / "audio.txt";
     AudioSettings preferences, reopened;

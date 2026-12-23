@@ -1369,7 +1369,7 @@ void World::load(int index, bool endlessMode, bool hiddenBoss) {
     // 加载模式时清除上一局状态；继续游戏不调用这里，因此不会丢失进度。
     chapter = std::clamp(index, 0, 14);
     endless = endlessMode;
-    // 读档或换关时先回到基础属性；正式闯关随后由 Game::applyGrowth 应用账户成长。
+    // 地图先按基础数值初始化。闯关和无尽开局后都由 World::applyGrowth 同步昵称属性。
     speedStat = 10.0f;
     jumpStat = 10.0f;
     // 两种模式独立构造，避免进入无尽时先生成并丢弃整张闯关地图。
