@@ -122,8 +122,10 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
         const float dx = w.player.body.x - enemy.body.x;
         const bool rangedBan = enemy.avatar == 0;
         const bool isGemini = enemy.avatar == 3;
-        if (std::abs(dx) > (rangedBan ? 900 : 520) ||
-            std::abs(w.player.body.y - enemy.body.y) > (rangedBan ? 320 : (isGemini ? 180 : 48))) continue;
+        // 只扩大 GPT 的水平识别范围，其他敌人的射程和跳跃躲避窗口保持不变。
+        const float rangeX = rangedBan ? 900.0f : (enemy.avatar == 1 ? GptHorizontalRange : 520.0f);
+        const float rangeY = rangedBan ? 320.0f : (isGemini ? 180.0f : 48.0f);
+        if (std::abs(dx) > rangeX || std::abs(w.player.body.y - enemy.body.y) > rangeY) continue;
         enemy.attackTimer += dt;
         const int direction = dx < 0 ? -1 : 1;
         if (enemy.avatar == 2) {
@@ -155,8 +157,8 @@ bool updateCombat(World& w, const Input& input, const Player& before, float dt) 
             enemy.attackTimer = std::max(0.0f, enemy.attackTimer - interval);
             throwBan(w, enemy, direction);
         } else {
-            // GPT 仍每 3 秒水平发射一次，文字按 36 号字宽估算碰撞盒。
-            if (enemy.attackTimer < 3.0f) continue;
+            // GPT 首发和后续发射共用同一个间隔，文字按 36 号字宽估算碰撞盒。
+            if (enemy.attackTimer < GptFireInterval) continue;
             enemy.attackTimer = 0;
             static std::mt19937 rng(std::random_device{}());
             static const std::wstring gptStrings[]{L"NS方程", L"局部光滑性猜想"};
