@@ -63,9 +63,6 @@ struct HorizontalCannon { Rect body; int direction = -1; float period = 2.6f, ti
 struct SpringFist { Rect body; float timer = 0; };
 // 敌方弹幕分四类：普通圆形子弹、Claude 的封禁图片、GPT 的文字字符串，以及 Gemini 的四芒星。
 enum class ShotKind { Normal, Ban, Text, Star };
-// GPT 提前发现同高度的玩家，跳出高度范围时暂停计时。
-inline constexpr float GptHorizontalRange = 620.0f;
-inline constexpr float GptFireInterval = 2.7f;
 // Gemini 双子星攻击常量：每 2.6 秒蓄力 0.60 秒后发射反相位正弦双星。
 inline constexpr float GeminiFireInterval = 2.6f;
 inline constexpr float GeminiChargeSeconds = 0.60f;

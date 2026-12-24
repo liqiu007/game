@@ -126,7 +126,7 @@ void baitNearby(World& w) {
     }
 }
 void silenceAhead(World& w) {
-    // GPT 的字符串弹幕命中会眩晕，路线规划前先按住 J 击倒同一平台前方的施法者。
+    // GPT 每 3 秒发射一发字符串弹幕且命中会眩晕，路线规划前先按住 J 击倒同一平台前方的施法者。
     // 只在副本里尝试，任何一次尝试中弹身亡都不会污染真实状态。
     for (std::size_t index = 0; index < w.level.enemies.size(); ++index) {
         if (!w.level.enemies[index].alive || w.level.enemies[index].avatar != 1) continue;
@@ -308,33 +308,24 @@ void runExtendedTests() {
     ban.projectiles.push_back({ban.player.body,0,0,2,true,ShotKind::Ban});
     updateCombat(ban, {}, ban.player, FixedStep);
     require(ban.dead && ban.health == 0 && ban.banPending, "Ban must bypass health and immunity");
-    // GPT 只有远程弹幕攻击：贴身接触不扣血，每 2.7 秒一发、弹速 260，命中只眩晕 2 秒。
+    // GPT 只有远程弹幕攻击：贴身接触不扣血，每 3 秒一发、弹速 260，命中只眩晕 2 秒。
     World gptTouch; gptTouch.level.platforms.clear(); gptTouch.level.spikes.clear(); gptTouch.level.overheadTraps.clear();
     gptTouch.player.body = {100,200,24,28};
     gptTouch.level.enemies = {{{100,200,26,28},80,120,0,1,true,1,0.0f}};
     updateCombat(gptTouch, {}, gptTouch.player, FixedStep);
     require(!gptTouch.dead && gptTouch.health == World::MaxHealth, "GPT must not hurt on contact");
     World gptShot; gptShot.level.platforms.clear(); gptShot.level.spikes.clear(); gptShot.level.overheadTraps.clear();
-    gptShot.player.body = {720,200,24,28};
+    gptShot.player.body = {400,200,24,28};
     gptShot.level.enemies = {{{100,200,26,28},80,120,0,1,true,1,0.0f}};
-    // 横向相距 620 像素也能识别。每秒 120 步，首发和下一发都要累计满 324 步。
+    // 固定步长每秒 120 帧，首发和下一发都要等满 360 帧。
     for (int volley = 0; volley < 2; ++volley) {
         gptShot.projectiles.clear();
-        for (int frame = 1; frame < 324; ++frame) {
+        for (int frame = 1; frame < 360; ++frame) {
             updateCombat(gptShot, {}, gptShot.player, FixedStep);
-            require(gptShot.projectiles.empty(), "GPT fired before 2.7 seconds");
+            require(gptShot.projectiles.empty(), "GPT fired before three seconds");
         }
-        // 只差一步就能开火时，横向或纵向越界都要暂停，回到边界后接着计时。
-        gptShot.player.body.x = 721;
         updateCombat(gptShot, {}, gptShot.player, FixedStep);
-        require(gptShot.projectiles.empty(), "GPT fired beyond 620 pixels");
-        gptShot.player.body.x = 720;
-        gptShot.player.body.y = 151;
-        updateCombat(gptShot, {}, gptShot.player, FixedStep);
-        require(gptShot.projectiles.empty(), "GPT fired beyond 48 pixels vertically");
-        gptShot.player.body.y = 152;
-        updateCombat(gptShot, {}, gptShot.player, FixedStep);
-        require(gptShot.projectiles.size() == 1, "GPT must fire once every 2.7 seconds in range");
+        require(gptShot.projectiles.size() == 1, "GPT must fire once every three seconds");
     }
     require(gptShot.projectiles.size() == 1 && gptShot.projectiles[0].vx == 260.0f && gptShot.projectiles[0].hostile,
         "GPT shot must be faster than the old 130 pixels per second");
